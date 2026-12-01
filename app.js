@@ -287,6 +287,8 @@ async function renderStudentAttendance(){
   if(!studentToken)return;
   $('#attendancePane').innerHTML=`<div class="card"><h3 class="section-title">출석 단어 입력</h3><div id="week1AutoStudent" class="notice hidden" style="margin-bottom:10px"><b>1주차 자동 출석</b><br>명단이 2주차에 확정되므로 1주차는 모든 과목에서 1·2·3교시가 자동으로 출석 처리됩니다.</div><div class="grid g2"><label>주차<select id="aw">${weekOpts()}</select></label><label>교시<select id="ap"><option value="1">1교시</option><option value="2">2교시</option><option value="3">3교시</option></select></label></div><div id="attGateHint" class="muted" style="margin-top:10px"></div><div id="attSelectedState" role="status" aria-live="polite" style="font-weight:700;margin-top:8px">상태 확인 중…</div><label style="display:block;margin-top:8px">제시 단어<input id="attword" placeholder="교수자가 출석을 연 뒤 단어 입력" autocomplete="off"></label><button id="attsub" class="primary" style="margin-top:10px">출석 확인</button><div id="attmsg" class="muted" style="margin-top:8px"></div><div class="muted" style="margin-top:6px">※ 서버 저장이 성공한 경우에만 <b>✓ 시작 확인</b> 또는 <b>✓ 종료 확인</b>으로 표시됩니다. 실패하면 입력한 단어는 그대로 남습니다.</div><div id="attweekstatus" style="margin-top:12px"></div></div>`;
 
+  const attendanceToken=studentToken,attendanceCourse=student.course,attendanceWeekEl=$('#aw');
+  const attendanceCurrent=()=>studentToken===attendanceToken&&student?.course===attendanceCourse&&$('#aw')===attendanceWeekEl;
   let weekData=[];
   let lastSuccess=null;
   let attendanceSubmitting=false;
@@ -306,12 +308,13 @@ async function renderStudentAttendance(){
   const drawWeekStatus=()=>{
     const rows=(weekData?.length?weekData:(Number($('#aw').value)===1?[1,2,3].map(period=>({period,start_ok:true,end_ok:true,status:'자동 출석'})):[]));
     const auto=Number($('#aw').value)===1;
+    if(!rows.length){$('#attweekstatus').innerHTML='<div class="muted">선택한 주차의 서버 출석 기록 확인 중…</div>';return;}
     $('#attweekstatus').innerHTML=`<div class="grid g3">${rows.map(x=>`
       <div class="q">
         <b>${x.period}교시</b>
         <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
-          ${badge('시작',x.start_state,x.start_ok,auto)}
-          ${badge('종료',x.end_state,x.end_ok,auto)}
+          ${badge('시작',x.week_finalized?'closed':x.start_state,x.start_ok,auto)}
+          ${badge('종료',x.week_finalized?'closed':x.end_state,x.end_ok,auto)}
         </div>
         <div style="margin-top:8px">현재 상태: <b>${auto?'1주차 자동 출석':esc(x.status)}</b></div>
         ${x.start_ok?`<div class="muted">시작 확인: ${fmtDT(x.start_checked_at)}</div>`:''}
@@ -347,6 +350,7 @@ async function renderStudentAttendance(){
       setButton('자동 출석', '#16a34a',true);
       return;
     }
+    if(!x){state.textContent=`${p}교시 · 서버 기록 확인 중`;hint.textContent='현재 출석 기록을 확인하고 있습니다.';word.disabled=true;setButton('상태 확인 중','#6b7280',true);return;}
     const startDone=!!x?.start_ok,endDone=!!x?.end_ok;
     const open=[];
     if(x?.start_state==='open'&&!startDone)open.push('시작');
@@ -388,58 +392,69 @@ async function renderStudentAttendance(){
 
   const refresh=async(clear=true)=>{
     const weekEl=$('#aw');
-    if(!weekEl||!studentToken||!student)return;
+    if(!weekEl||!attendanceCurrent())return false;
     if(clear)applyMode(true);
     const request=++attendanceRequestSeq,token=studentToken,key=student.course,week=Number(weekEl.value);
     const current=()=>request===attendanceRequestSeq&&studentToken===token&&student?.course===key&&$('#aw')===weekEl&&Number(weekEl.value)===week;
     const rpc=isChinese(key)?`${cPrefix(key)}_get_attendance_week_v2`:'lg_get_attendance_week_v2';
     try{
       const {data,error}=await sb.rpc(rpc,{p_token:token,p_week:week});
-      if(!current())return;
-      if(error){if(clear)$('#attweekstatus').innerHTML=`<div class="bad">현재 출석 상태를 불러오지 못했습니다: ${esc(error.message)}</div>`;return;}
-      weekData=data||[];
-      if(attendanceSubmitting)return; // 제출 도중에는 입력란을 건드리지 않음
-      drawWeekStatus();
-      updateSelectedHint();
-    }catch(e){if(current()&&clear)$('#attweekstatus').textContent='출석 상태 확인 중입니다. 연결되면 다시 확인합니다.';}
+      if(!current())return false;
+      if(error||!Array.isArray(data)||data.length!==3||![1,2,3].every(p=>data.some(r=>Number(r.period)===p&&typeof r.start_ok==='boolean'&&typeof r.end_ok==='boolean'))){if(clear)$('#attweekstatus').innerHTML='<div class="bad">서버 출석 기록을 확인하지 못했습니다. 연결되면 다시 확인합니다.</div>';return false;}
+      weekData=data;
+      if(!attendanceSubmitting){drawWeekStatus();updateSelectedHint();}
+      return true;
+    }catch(e){if(current()&&clear)$('#attweekstatus').textContent='출석 상태 확인 중입니다. 연결되면 다시 확인합니다.';return false;}
   };
 
-  $('#aw').onchange=()=>{lastSuccess=null;weekData=[];updateSelectedHint();refresh(true)};
+  $('#aw').onchange=()=>{lastSuccess=null;weekData=[];$('#attword').value='';drawWeekStatus();updateSelectedHint();refresh(true)};
   $('#ap').onchange=()=>{lastSuccess=null;updateSelectedHint();refresh(false)};
   $('#attword').onfocus=()=>refresh(false);
   $('#attword').oninput=()=>{if(lastSuccess){lastSuccess=null;updateSelectedHint()}};
 
   $('#attsub').onclick=async()=>{
-    if(attendanceSubmitting||Number($('#aw').value)===1)return;
+    if(!attendanceCurrent()||attendanceSubmitting||Number($('#aw').value)===1||$('#attsub').disabled)return;
     const word=$('#attword').value.trim();
     if(!word){msg($('#attmsg'),'단어를 입력하세요.');return}
     const btn=$('#attsub'),weekEl=$('#aw'),periodEl=$('#ap'),wordEl=$('#attword');
     const actionKey=`attendance:${studentToken}:${weekEl.value}:${periodEl.value}`;
     if(activeWriteOperations.has(actionKey))return;
-    attendanceSubmitting=true;activeWriteOperations.add(actionKey);
+    attendanceSubmitting=true;++attendanceRequestSeq;activeWriteOperations.add(actionKey);
     const oldText=btn.textContent;
     btn.disabled=true;weekEl.disabled=true;periodEl.disabled=true;wordEl.disabled=true;btn.textContent='확인 중…';
     clearMsg($('#attmsg'));
     try{
-      const rpc=isChinese(student.course)?`${cPrefix(student.course)}_check_attendance`:'lg_check_attendance';
+      const rpc=isChinese(attendanceCourse)?`${cPrefix(attendanceCourse)}_check_attendance`:'lg_check_attendance';
       const week=Number(weekEl.value),period=Number(periodEl.value);
-      const {data,error}=await sb.rpc(rpc,{p_token:studentToken,p_week:week,p_period:period,p_word:word});
+      const {data,error}=await sb.rpc(rpc,{p_token:attendanceToken,p_week:week,p_period:period,p_word:word});
+      if(!attendanceCurrent())return;
       if(error||!data?.ok){
         lastSuccess=null;
         msg($('#attmsg'),`${data?.message||error?.message||'확인 실패'} · 입력한 단어는 지우지 않았습니다.`);
         return;
       }
+      // Confirm the exact week/period and direction from the persisted record, not the write acknowledgement.
+      const verified=await refresh(false);
+      if(!attendanceCurrent())return;
+      const row=weekData.find(r=>Number(r.period)===period);
+      const flag=data.kind==='start'?'start_ok':data.kind==='end'?'end_ok':null;
+      const time=data.kind==='start'?row?.start_checked_at:row?.end_checked_at;
+      if(!verified||!flag||row?.[flag]!==true||!time){
+        lastSuccess=null;
+        msg($('#attmsg'),'서버 저장 상태를 재확인하지 못했습니다. 입력 단어를 유지합니다. 출석 기록을 다시 확인해 주세요.');
+        return;
+      }
       wordEl.value='';
       lastSuccess={week,period,kind:data.kind};
       const kind=data.kind==='start'?'시작':'종료';
-      msg($('#attmsg'),`✅ ${kind} 출석 확인 완료 · ${fmtDT(data.checked_at)}`,true);
-      await refresh(false);
+      msg($('#attmsg'),`✅ ${week}주차 ${period}교시 ${kind} 출석 서버 저장 확인 · ${fmtDT(time)}`,true);
       renderStudentScores();
     }catch(e){
       lastSuccess=null;
-      msg($('#attmsg'),`서버 연결에 실패했습니다. 다시 눌러주세요. 입력한 단어는 지우지 않았습니다. (${e?.message||'통신 오류'})`);
+      if(attendanceCurrent())msg($('#attmsg'),`서버 연결에 실패했습니다. 다시 눌러주세요. 입력한 단어는 지우지 않았습니다. (${e?.message||'통신 오류'})`);
     }finally{
       attendanceSubmitting=false;activeWriteOperations.delete(actionKey);
+      if(!attendanceCurrent())return;
       weekEl.disabled=false;periodEl.disabled=false;wordEl.disabled=false;
       applyMode(false);
       if(!lastSuccess)btn.textContent=oldText==='확인 중…'?'출석 확인':oldText;
@@ -447,7 +462,7 @@ async function renderStudentAttendance(){
       updateSelectedHint();
     }
   };
-  liveAttendanceRefresh=()=>attendanceSubmitting?Promise.resolve():refresh(false);
+  liveAttendanceRefresh=()=>!attendanceCurrent()||attendanceSubmitting?Promise.resolve():refresh(false);
   refresh(true);
 }
 
@@ -1496,7 +1511,9 @@ async function renderTeacherAttendance(){
         btn.onclick=async()=>{
           const sid=Number(btn.dataset.saveAtt),st=(roster||[]).find(x=>Number(x.id)===sid);if(!st)return;
           if(!confirm(`학번 ${st.student_no||'-'} ${st.name} 학생의 ${w}주차 출석 상태를 수정할까요?`))return;
-          const reqs=[1,2,3].map(period=>{const p_status=$(`[data-att-status="${sid}-${period}"]`).value;if(isChinese(teacherCourse))return sb.rpc(`${cPrefix(teacherCourse)}_teacher_set_attendance_status`,{p_semester_id:sem.id,p_student_id:sid,p_week:w,p_period:period,p_status});return sb.rpc('lg_teacher_set_attendance_status',{p_semester_id:sem.id,p_slot:course(teacherCourse).slot,p_student_id:sid,p_week:w,p_period:period,p_status})});
+          const changed=[1,2,3].filter(period=>{const sel=$(`[data-att-status="${sid}-${period}"]`);return sel&&sel.value!==[...sel.options].find(o=>o.defaultSelected)?.value;});
+          if(!changed.length){msg($('#taMsg'),'변경한 교시가 없습니다.',true);return;}
+          const reqs=changed.map(period=>{const p_status=$(`[data-att-status="${sid}-${period}"]`).value;if(isChinese(teacherCourse))return sb.rpc(`${cPrefix(teacherCourse)}_teacher_set_attendance_status`,{p_semester_id:sem.id,p_student_id:sid,p_week:w,p_period:period,p_status});return sb.rpc('lg_teacher_set_attendance_status',{p_semester_id:sem.id,p_slot:course(teacherCourse).slot,p_student_id:sid,p_week:w,p_period:period,p_status})});
           const results=await Promise.all(reqs),bad=results.find(r=>r.error||!r.data?.ok);if(bad){alert(bad.data?.message||bad.error?.message||'출석 수정에 실패했습니다.');return}msg($('#taMsg'),`학번 ${st.student_no||'-'} ${st.name} 학생의 ${w}주차 출석을 수정했습니다.`,true);load();
         };
       });
