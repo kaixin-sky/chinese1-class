@@ -393,7 +393,7 @@ async function renderStudentAttendance(){
   const refresh=async(clear=true)=>{
     const weekEl=$('#aw');
     if(!weekEl||!attendanceCurrent())return false;
-    if(clear)applyMode(true);
+    if(clear){applyMode(true);updateSelectedHint();}
     const request=++attendanceRequestSeq,token=studentToken,key=student.course,week=Number(weekEl.value);
     const current=()=>request===attendanceRequestSeq&&studentToken===token&&student?.course===key&&$('#aw')===weekEl&&Number(weekEl.value)===week;
     const rpc=isChinese(key)?`${cPrefix(key)}_get_attendance_week_v2`:'lg_get_attendance_week_v2';
