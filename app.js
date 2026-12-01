@@ -73,7 +73,7 @@ function liveSignature(kind,data){
     q.id,q.round,q.total,!!q.submitted,!!q.closed,!!q.manual_grade,q.score,q.submitted_at]));
   const x=data||{};
   return JSON.stringify([!!x.open,!!x.closed,!!x.submitted,x.submitted_at,
-    !!x.results_published,x.final_score,!!x.needs_code]);
+    !!x.results_published,x.final_score,!!x.needs_code,x.total]);
 }
 function liveNotice(paneId){
   const pane=$(paneId);if(!pane)return;
@@ -488,7 +488,7 @@ async function renderChineseQuiz(preloaded=null){
 function showChineseExam(qid,n,isFinal){
   const p=cPrefix(student.course),area=isFinal?$('#finalPane'):$('#qarea'+qid),prefix=isFinal?'f-':`q${qid}-`;
   // 회차별 답안지는 독립적으로 유지한다. 다른 시험의 응시 화면을 다시 그리지 않는다.
-  area.innerHTML=(isFinal?`<div class="card"><h3>기말고사 20문항</h3>${examLaptopGuide(false)}`:'')+questionUI(n,prefix)+`<button type="button" data-submit-exam class="primary">제출</button><div data-exam-message aria-live="polite" style="margin-top:10px"></div>`+(isFinal?'</div>':'');
+  area.innerHTML=(isFinal?`<div class="card"><h3>기말고사 · ${n}문항</h3>`:'')+questionUI(n,prefix)+`<button type="button" data-submit-exam class="primary">제출</button><div data-exam-message aria-live="polite" style="margin-top:10px"></div>`+(isFinal?'</div>':'');
   const btn=area.querySelector('[data-submit-exam]'), examMessage=area.querySelector('[data-exam-message]');
   setSubmitButtonState(btn,'ready');
   btn.onclick=async()=>{
@@ -545,13 +545,13 @@ async function renderChineseFinal(preloaded=null){
   const p=cPrefix(student.course),{data,error}=preloaded!==null?{data:preloaded,error:null}:await sb.rpc(`${p}_get_final_status`,{p_token:studentToken});
   if(error||!data?.ok){$('#finalPane').innerHTML='<div class="card bad">기말고사 상태를 확인할 수 없습니다.</div>';return}
   liveFinalSignature=liveSignature('final',data);
+  const n=Number(data.total)||20,head='<div class="card"><h3 class="section-title">기말고사</h3>';
   if(data.submitted){
-    if(!data.closed){$('#finalPane').innerHTML=`<div class="card"><h3>기말고사</h3>${examLaptopGuide(false)}${completedSubmitButton()}<div class="muted">서버 저장 시각: ${esc(fmtDT(data.submitted_at))}</div><div class="notice" style="margin-top:10px">교수님이 답안 제출을 마감한 뒤 점수와 정답·오답이 공개됩니다.</div></div>`;return}
-    $('#finalPane').innerHTML=`<div class="card"><h3>기말고사</h3>${examLaptopGuide(false)}${completedSubmitButton()}<div class="ok">${data.score}/20 · ${fmt(data.converted)}/30</div>${mcResult(data,data.answers)}</div>`;return
+    $('#finalPane').innerHTML=head+`<div class="q"><div class="row"><b>기말고사 · ${n}문항</b>${completedSubmitButton()}</div>`+(data.closed?`<div class="ok">${fmt(data.converted)}/30점 (환산)</div>${mcResult(data,data.answers||[])}`:`<div class="muted">서버 저장 확인 · ${esc(fmtDT(data.submitted_at))}</div><div class="notice">교수자 마감 후 점수와 정답·오답이 공개됩니다.</div>`)+'</div></div>';return;
   }
-  if(data.closed){$('#finalPane').innerHTML=`<div class="card"><h3>기말고사</h3>${examLaptopGuide(false)}<div class="bad">기말고사 답안 제출이 마감되었습니다.</div></div>`;return}
-  if(data.open){$('#finalPane').innerHTML=`<div class="card">${examLaptopGuide(false)}<button id="startFinal" class="primary">기말고사 시작</button></div>`;$('#startFinal').onclick=()=>showChineseExam(1,20,true);return}
-  $('#finalPane').innerHTML=`<div class="card">${examLaptopGuide(false)}<div class="muted">기말고사가 아직 공개되지 않았습니다.</div></div>`
+  if(data.closed){$('#finalPane').innerHTML=head+'<div class="bad">기말고사 답안 제출이 마감되었습니다.</div></div>';return}
+  if(data.open){$('#finalPane').innerHTML=head+`<div class="q"><div class="row"><b>기말고사 · ${n}문항</b><button id="startFinal" class="primary">응시</button></div></div></div>`;$('#startFinal').onclick=()=>showChineseExam(1,n,true);return}
+  $('#finalPane').innerHTML=head+'<div class="muted">기말고사 시작 대기 중입니다.</div></div>';
 }
 async function renderLargeFinal(preloaded=null){
   clearInterval(draftTimer);draftTimer=null;largeExamAccessCode='';
@@ -708,7 +708,7 @@ async function renderStudentScores(){
   if(!studentToken)return;
   if(isChinese(student.course)){
     const p=cPrefix(student.course),{data}=await sb.rpc(`${p}_get_student_summary`,{p_token:studentToken});if(!data?.ok)return;
-    $('#scoresPane').innerHTML=`<div class="card"><h3 class="section-title">내 성적</h3><div class="grid g2"><div class="q"><div class="muted">듣기평가 → 중간</div><div class="score">${fmt(data.midterm)} / 30</div><div>${data.quiz_got}/${data.quiz_max}</div></div><div class="q"><div class="muted">출석</div><div class="score">${fmt(data.attendance,3)} / 20</div><div>결석 ${data.absent_periods} · 지각 ${data.late_periods} · 조퇴 ${data.early_periods} · 공결 ${data.excused_periods||0}</div></div><div class="q"><div class="muted">과제</div><div class="score">${fmt(data.homework_score)} / 20</div><div>${data.homework_done}/${data.homework_total}</div></div><div class="q"><div class="muted">기말고사</div><div class="score">${fmt(data.final_score)} / 30</div><div>원점수 ${data.final_raw}/20</div></div></div><div class="q"><div class="muted">현재 총점</div><div class="score">${fmt(data.total)} / 100</div></div></div>`;
+    $('#scoresPane').innerHTML=`<div class="card"><h3 class="section-title">내 성적</h3><div class="grid g2"><div class="q"><div class="muted">듣기평가 → 중간</div><div class="score">${fmt(data.midterm)} / 30</div><div>${data.quiz_got}/${data.quiz_max}</div></div><div class="q"><div class="muted">출석</div><div class="score">${fmt(data.attendance,3)} / 20</div><div>결석 ${data.absent_periods} · 지각 ${data.late_periods} · 조퇴 ${data.early_periods} · 공결 ${data.excused_periods||0}</div></div><div class="q"><div class="muted">과제</div><div class="score">${fmt(data.homework_score)} / 20</div><div>${data.homework_done}/${data.homework_total}</div></div><div class="q"><div class="muted">기말고사</div><div class="score">${fmt(data.final_score)} / 30</div><div>원점수 ${data.final_raw}/${data.final_max||20}</div></div></div><div class="q"><div class="muted">현재 총점</div><div class="score">${fmt(data.total)} / 100</div></div></div>`;
   } else {
     const {data}=await sb.rpc('lg_get_student_summary',{p_token:studentToken});if(!data?.ok)return;
     $('#scoresPane').innerHTML=`<div class="card"><h3 class="section-title">내 성적</h3><div class="grid g2"><div class="q"><div class="muted">중간발표</div><div class="score">${fmt(data.midterm)} / 30</div></div><div class="q"><div class="muted">출석</div><div class="score">${fmt(data.attendance,3)} / 20</div><div>결석 ${data.absent_periods} · 지각 ${data.late_periods} · 조퇴 ${data.early_periods} · 공결 ${data.excused_periods||0}</div></div><div class="q"><div class="muted">기말 과제</div><div class="score">${fmt(data.homework_score)} / 20</div></div><div class="q"><div class="muted">논술형 기말</div><div class="score">${data.results_published?fmt(data.final_score)+' / 30':'비공개'}</div><div>${data.final_submitted?'제출 완료':'미제출'} · ${data.results_published?'최종 승인 완료':'교수자 최종 승인 대기'}</div></div></div><div class="q"><div class="muted">최종 총점</div><div class="score">${data.results_published?fmt(data.total)+' / 100':'교수자 최종 승인 후 공개'}</div></div></div>`;
@@ -1550,7 +1550,18 @@ async function renderTeacherQuiz(){
       await renderTeacherQuiz();
     }catch(e){alert(`제${nextRound}차 듣기평가 추가 실패: ${e?.message||String(e)}`);btn.disabled=false;btn.textContent=`제${nextRound}차 추가`}
   };
-  pane.querySelectorAll('[data-save-quiz]').forEach(btn=>btn.onclick=async()=>{const id=Number(btn.dataset.saveQuiz),card=btn.closest('.card'),count=Number(card.querySelector('[data-qcount]').value),answers=[...card.querySelectorAll('[data-qans]')].slice(0,count).map(x=>x.value);const changes={answer_key:answers,is_open:card.querySelector('[data-qopen]').checked,counted:card.querySelector('[data-qcounted]').checked};if(isChinese(teacherCourse))changes.scheduled_week=Number(card.querySelector('[data-qweek]').value);const {error}=await sb.from(`${p}_quizzes`).update(changes).eq('id',id);if(error)alert(error.message);else{btn.textContent='저장됨';publishLive(sem.id,teacherCourse,'quiz');setTimeout(()=>btn.textContent='설정 저장',900)}});
+  bindMCQuestionCounts(pane);
+  pane.querySelectorAll('[data-save-quiz]').forEach(btn=>btn.onclick=async()=>{
+    if(btn.disabled)return;
+    const id=Number(btn.dataset.saveQuiz),card=btn.closest('.card');btn.disabled=true;
+    try{
+      const changes={...readMCSettings(card),counted:card.querySelector('[data-qcounted]').checked,scheduled_week:Number(card.querySelector('[data-qweek]').value)};
+      const {error}=await sb.from(`${p}_quizzes`).update(changes).eq('semester_id',sem.id).eq('id',id);if(error)throw error;
+      if(changes.is_open)card.querySelector('[data-qcount]').disabled=true;
+      msg(card.querySelector('[data-mc-msg]'),'설정 저장 완료',true);publishLive(sem.id,teacherCourse,'quiz');
+    }catch(e){msg(card.querySelector('[data-mc-msg]'),e?.message||'설정 저장 실패')}
+    finally{btn.disabled=false}
+  });
   // Attach click handlers before network requests; failed status requests must not leave inert buttons.
   let roster=[],subs=[],statusReady=false,statusError='';
   const byQuiz=new Map(), manualByQuiz=new Map();
@@ -1592,30 +1603,80 @@ async function renderTeacherQuiz(){
       manualByQuiz.set(Number(q.id),new Set(manualRows.filter(x=>Number(x.quiz_id)===Number(q.id)).map(x=>Number(x.student_id))));
     }
     statusReady=true;
-    for(const q of qs||[]){const st=pane.querySelector(`[data-qstatus="${q.id}"]`);if(st){const manually=(manualByQuiz.get(Number(q.id))||new Set()).size;st.textContent=(q.is_closed?'제출 마감됨 · ':'')+`답안 제출 ${(byQuiz.get(Number(q.id))||new Set()).size}/${roster.length}`+(manually?` · 교수자 점수 인정 ${manually}명`:'')}}
+    for(const q of qs||[]){const st=pane.querySelector(`[data-qstatus="${q.id}"]`);if(st){const manually=(manualByQuiz.get(Number(q.id))||new Set()).size;if(manually||(byQuiz.get(Number(q.id))||new Set()).size)st.closest('.card').querySelector('[data-qcount]').disabled=true;st.textContent=(q.is_closed?'제출 마감됨 · ':'')+`답안 제출 ${(byQuiz.get(Number(q.id))||new Set()).size}/${roster.length}`+(manually?` · 교수자 점수 인정 ${manually}명`:'')}}
   }catch(e){
     console.error('quiz status load failed',e);
     statusError=`제출현황 확인 실패: ${e?.message||String(e)}`;
     pane.querySelectorAll('[data-qstatus]').forEach(x=>x.textContent='제출현황 확인 실패');
   }
 }
-function quizEditor(q,submitted,total){const vals=[...q.answer_key];while(vals.length<6)vals.push('A');const status=q.is_closed?'제출 마감됨':(submitted==null?'제출현황 확인 중…':`제출 ${submitted}/${total}`);return `<div class="card"><div class="row"><h3 style="margin:0">제${q.round}차</h3><div class="toolbar"><b data-qstatus="${q.id}">${status}</b><button data-missing-quiz="${q.id}">미제출자 보기</button>${q.is_closed?'':`<button data-close-quiz="${q.id}" data-round="${q.round}" class="danger">제${q.round}차 답안 제출 마감</button>`}</div></div><div id="missingQuiz${q.id}" style="margin-top:8px"></div><div class="toolbar" style="margin-top:10px">${isChinese(teacherCourse)?`<label>실시 주차 (참고용)<select data-qweek>${weekOpts(q._display_week)}</select></label>`:''}<label>문항 수<select data-qcount><option value="5" ${q.answer_key.length===5?'selected':''}>5</option><option value="6" ${q.answer_key.length===6?'selected':''}>6</option></select></label><label style="display:flex;align-items:center;gap:6px"><input data-qopen type="checkbox" style="width:auto;min-height:auto" ${q.is_open?'checked':''} ${q.is_closed?'disabled':''}> 학생에게 공개</label><label style="display:flex;align-items:center;gap:6px"><input data-qcounted type="checkbox" style="width:auto;min-height:auto" ${q.counted?'checked':''}> 중간고사 반영</label></div><div class="ansgrid" style="margin-top:10px">${vals.map((a,i)=>`<label>${i+1}번${i===5?' (6문항 시)':''}<select data-qans>${['A','B','C','D'].map(c=>`<option ${a===c?'selected':''}>${c}</option>`).join('')}</select></label>`).join('')}</div><button data-save-quiz="${q.id}" class="primary" style="margin-top:10px">설정 저장</button></div>`}
-
+// Shared multiple-choice editor for small-course listening and final exams.
+function quizEditor(q,submitted,total,isFinal=false){
+  const count=q.answer_key.length,vals=Array.from({length:20},(_,i)=>q.answer_key[i]||'A');
+  const label=isFinal?'기말고사':`제${q.round}차`,locked=!!(q.is_open||q.is_closed||Number(submitted)>0);
+  const status=(q.is_closed?'제출 마감됨 · ':'')+(submitted==null?'제출현황 확인 중…':`답안 제출 ${submitted}/${total}`);
+  return `<div class="card"><div class="row"><div><h3 style="margin:0">${label}</h3>${isFinal?'<div class="muted">객관식 · 기말 성적 30점 환산</div>':''}</div><div class="toolbar"><b data-qstatus="${q.id}">${status}</b><button data-missing-quiz="${q.id}">미제출자 보기</button>${q.is_closed?'':`<button data-close-quiz="${q.id}" data-round="${q.round||1}" class="danger">${label} 답안 제출 마감</button>`}</div></div><div id="missingQuiz${q.id}" style="margin-top:8px"></div><div class="toolbar" style="margin-top:10px">${isFinal?'':`<label>실시 주차 (참고용)<select data-qweek>${weekOpts(q._display_week)}</select></label>`}<label>문항 수<select data-qcount ${locked?'disabled':''}>${Array.from({length:16},(_,i)=>i+5).map(n=>`<option value="${n}" ${n===count?'selected':''}>${n}문항</option>`).join('')}</select></label><label style="display:flex;align-items:center;gap:6px"><input data-qopen type="checkbox" style="width:auto;min-height:auto" ${q.is_open?'checked':''} ${q.is_closed?'disabled':''}> 학생에게 공개</label>${isFinal?'':`<label style="display:flex;align-items:center;gap:6px"><input data-qcounted type="checkbox" style="width:auto;min-height:auto" ${q.counted?'checked':''}> 중간고사 반영</label>`}</div><div class="ansgrid" style="margin-top:10px">${vals.map((a,i)=>`<label data-mc-answer-row style="${i>=count?'display:none':''}">${i+1}번<select data-qans ${i>=count?'disabled':''}>${['A','B','C','D'].map(c=>`<option ${a===c?'selected':''}>${c}</option>`).join('')}</select></label>`).join('')}</div><button data-save-quiz="${q.id}" class="primary" style="margin-top:10px">설정 저장</button><div data-mc-msg class="muted" style="margin-top:8px"></div></div>`
+}
+function bindMCQuestionCounts(pane){
+  pane.querySelectorAll('[data-qcount]').forEach(sel=>{sel.onchange=()=>{
+    const card=sel.closest('.card'),n=Number(sel.value);
+    card.querySelectorAll('[data-mc-answer-row]').forEach((row,i)=>{row.style.display=i<n?'':'none';row.querySelector('select').disabled=i>=n;});
+  }});
+}
+function readMCSettings(card){
+  const n=Number(card.querySelector('[data-qcount]').value);
+  if(!Number.isInteger(n)||n<5||n>20)throw Error('문항 수는 5~20문항이어야 합니다.');
+  return {answer_key:[...card.querySelectorAll('[data-qans]')].slice(0,n).map(x=>x.value),is_open:card.querySelector('[data-qopen]').checked};
+}
 async function renderTeacherFinal(){if(isChinese(teacherCourse))return renderTeacherChineseFinal();return renderTeacherLargeFinal()}
 async function renderTeacherChineseFinal(){
-  const pane=$('#tfinal'),sem=selectedSemester(),p=cPrefix(teacherCourse);
-  let [{data:f,error},{data:roster},{data:subs}]=await Promise.all([
+  const pane=$('#tfinal'),sem=selectedSemester(),key=teacherCourse,p=cPrefix(key);
+  const [fr,rr,sr]=await Promise.all([
     sb.from(`${p}_final_exam`).select('*').eq('semester_id',sem.id).maybeSingle(),
     sb.from(`${p}_students`).select('id,student_no,name').eq('semester_id',sem.id).order('student_no'),
     sb.from(`${p}_final_submissions`).select('student_id,submitted_at').eq('semester_id',sem.id)
   ]);
-  if(error){pane.innerHTML=`<div class="card bad">${esc(error.message)}</div>`;return}
-  if(!f){const d=['A','B','C','D','A','B','C','D','A','B','C','D','A','B','C','D','A','B','C','D'];await sb.from(`${p}_final_exam`).insert({semester_id:sem.id,answer_key:d,is_open:false,is_closed:false});f={semester_id:sem.id,answer_key:d,is_open:false,is_closed:false}}
-  const done=new Set((subs||[]).map(x=>Number(x.student_id))),missing=(roster||[]).filter(st=>!done.has(Number(st.id))),submitted=done.size,total=(roster||[]).length;
-  pane.innerHTML=`<div class="card"><div class="row"><div><h3 class="section-title">${esc(courseLabel(teacherCourse))} 기말고사</h3><div class="muted">20문항 × 1점 → 30점 환산</div></div><div class="toolbar"><b>${f.is_closed?'<span class="bad">제출 마감됨</span>':`제출 ${submitted}/${total}`}</b><button id="showFinalMissing">미제출자 보기</button>${f.is_closed?'':`<button id="closeFinal" class="danger">기말고사 답안 제출 마감</button>`}</div></div><div id="finalMissing" style="margin-top:8px"></div><div class="notice" style="margin-top:10px"><b>학생 노트북 접속 주소</b><br><a href="${STUDENT_SITE_URL}" target="_blank" rel="noopener">${STUDENT_SITE_URL}</a><br>Chrome/Edge → 교수자 학생접속 QR 주소 → 학생 → 학번+이름 로그인 → 기말고사</div><label style="display:flex;align-items:center;gap:6px;margin-top:10px"><input id="finalOpen" type="checkbox" style="width:auto;min-height:auto" ${f.is_open?'checked':''} ${f.is_closed?'disabled':''}> 학생에게 공개</label><div class="ansgrid" style="margin-top:10px">${f.answer_key.map((a,i)=>`<label>${i+1}번<select data-fans>${['A','B','C','D'].map(c=>`<option ${a===c?'selected':''}>${c}</option>`).join('')}</select></label>`).join('')}</div><button id="saveFinal" class="primary" style="margin-top:10px">20문항 정답·공개 설정 저장</button><div id="finalMsg" class="muted" style="margin-top:8px"></div></div>`;
-  $('#showFinalMissing').onclick=()=>{$('#finalMissing').innerHTML=missing.length?`<div class="notice"><b>미제출 ${missing.length}명</b><br>${missing.map(st=>`${esc(st.student_no||'-')} ${esc(st.name)}`).join(' · ')}</div>`:'<div class="ok">모든 학생이 제출했습니다.</div>'};
-  if($('#closeFinal'))$('#closeFinal').onclick=async()=>{if(!confirm(`기말고사 답안 제출을 마감할까요?\n현재 제출 ${submitted}/${total}명입니다.\n마감 후에는 추가 제출할 수 없습니다.`))return;const {data,error}=await sb.rpc(`${p}_close_final`,{p_semester_id:sem.id});if(error||!data?.ok){alert(data?.message||error?.message||'마감 실패');return}publishLive(sem.id,teacherCourse,'final');renderTeacherChineseFinal()};
-  $('#saveFinal').onclick=async()=>{const answer_key=[...pane.querySelectorAll('[data-fans]')].map(x=>x.value),is_open=$('#finalOpen').checked;const {error}=await sb.from(`${p}_final_exam`).upsert({semester_id:sem.id,answer_key,is_open},{onConflict:'semester_id'});if(error)msg($('#finalMsg'),error.message);else{msg($('#finalMsg'),'기말고사 설정을 저장했습니다.',true);publishLive(sem.id,teacherCourse,'final')}}
+  const err=fr.error||rr.error||sr.error;
+  if(err){pane.innerHTML=`<div class="card bad">${esc(err.message)}</div>`;return}
+  let f=fr.data;
+  if(!f){
+    const answer_key=Array.from({length:20},(_,i)=>['A','B','C','D'][i%4]);
+    const {error}=await sb.from(`${p}_final_exam`).insert({semester_id:sem.id,answer_key,is_open:false,is_closed:false});
+    if(error){pane.innerHTML=`<div class="card bad">${esc(error.message)}</div>`;return}
+    f={semester_id:sem.id,answer_key,is_open:false,is_closed:false};
+  }
+  if(teacherCourse!==key||Number(selectedSemester()?.id)!==Number(sem.id)||currentTeacherTab!=='final')return;
+  const roster=rr.data||[],done=new Set((sr.data||[]).map(x=>Number(x.student_id))),submitted=done.size,total=roster.length;
+  pane.innerHTML=`<div class="card"><h3 class="section-title">${esc(courseLabel(key))} 기말고사</h3><div class="muted">듣기평가와 동일한 휴대전화 객관식 시험 · 교수자 마감 후 결과 공개</div></div>`+quizEditor({...f,id:'final'},submitted,total,true);
+  bindMCQuestionCounts(pane);
+  pane.querySelector('[data-missing-quiz]').onclick=async()=>{
+    const r=await sb.from(`${p}_final_submissions`).select('student_id').eq('semester_id',sem.id);
+    const box=pane.querySelector('#missingQuizfinal');if(!box)return;
+    if(r.error){msg(box,r.error.message);return}
+    const ids=new Set((r.data||[]).map(x=>Number(x.student_id))),missing=roster.filter(st=>!ids.has(Number(st.id)));
+    box.innerHTML=missing.length?`<div class="notice"><b>미제출 ${missing.length}명</b><br>${missing.map(st=>`${esc(st.student_no||'-')} ${esc(st.name)}`).join(' · ')}</div>`:'<div class="ok">모든 학생이 제출했습니다.</div>';
+  };
+  const close=pane.querySelector('[data-close-quiz]');
+  if(close)close.onclick=async()=>{
+    if(close.disabled)return;close.disabled=true;
+    try{
+      const r=await sb.from(`${p}_final_submissions`).select('student_id').eq('semester_id',sem.id);if(r.error)throw r.error;
+      if(!confirm(`기말고사 답안 제출을 마감할까요?\n현재 제출 ${new Set((r.data||[]).map(x=>Number(x.student_id))).size}/${total}명입니다.\n마감 후에는 추가 제출할 수 없습니다.`))return;
+      const {data,error}=await sb.rpc(`${p}_close_final`,{p_semester_id:sem.id});if(error||!data?.ok)throw Error(data?.message||error?.message||'마감 실패');
+      publishLive(sem.id,key,'final');await renderTeacherChineseFinal();
+    }catch(e){alert(e?.message||'마감 실패')}finally{close.disabled=false}
+  };
+  const save=pane.querySelector('[data-save-quiz]');
+  save.onclick=async()=>{
+    if(save.disabled)return;save.disabled=true;
+    const card=save.closest('.card');
+    try{
+      const changes=readMCSettings(card);
+      const {error}=await sb.from(`${p}_final_exam`).update(changes).eq('semester_id',sem.id);if(error)throw error;
+      if(changes.is_open)card.querySelector('[data-qcount]').disabled=true;
+      msg(card.querySelector('[data-mc-msg]'),'설정 저장 완료',true);publishLive(sem.id,key,'final');
+    }catch(e){msg(card.querySelector('[data-mc-msg]'),e?.message||'설정 저장 실패')}finally{save.disabled=false}
+  };
 }
 async function renderTeacherLargeFinal(){
   const pane=$('#tfinal'),sem=selectedSemester(),sl=course(teacherCourse).slot;
@@ -1718,18 +1779,20 @@ async function renderTeacherPledge(){
 async function renderTeacherGrades(){if(isChinese(teacherCourse))return renderTeacherChineseGrades();return renderTeacherLargeGrades()}
 async function renderTeacherChineseGrades(){
   const pane=$('#tgrades'),sem=selectedSemester(),p=cPrefix(teacherCourse);pane.innerHTML='<div class="card">성적 계산 중…</div>';
-  const [{data,error},{data:roster}]=await Promise.all([
+  const [{data,error},{data:roster},{data:finalExam,error:finalError}]=await Promise.all([
     sb.rpc(`${p}_teacher_gradebook`,{p_semester_id:sem.id}),
-    sb.from(`${p}_students`).select('id,student_no').eq('semester_id',sem.id)
+    sb.from(`${p}_students`).select('id,student_no').eq('semester_id',sem.id),
+    sb.from(`${p}_final_exam`).select('answer_key').eq('semester_id',sem.id).maybeSingle()
   ]);
+  if(finalError){pane.innerHTML=`<div class="card bad">${esc(finalError.message)}</div>`;return}
   if(error){pane.innerHTML=`<div class="card bad">${esc(error.message)}</div>`;return}
   const noMap=new Map((roster||[]).map(x=>[Number(x.id),x.student_no||'']));
-  const rows=(data||[]).map(r=>({...r,student_no:noMap.get(Number(r.student_id))||''}));
+  const rows=(data||[]).map(r=>({...r,final_max:finalExam?.answer_key?.length||20,student_no:noMap.get(Number(r.student_id))||''}));
   const avg=k=>rows.length?rows.reduce((s,r)=>s+Number(r[k]||0),0)/rows.length:0;
-  pane.innerHTML=`<div class="card"><div class="row"><div><h3 class="section-title">${esc(courseLabel(teacherCourse))} 성적</h3><div class="muted">듣기 30 + 출석 20 + 과제 20 + 기말 30 = 100점</div><div class="muted" style="font-size:11px;margin-top:4px">성적 화면 수정 확인 · 2026-11-17 B</div></div><button id="downloadCsv" class="primary">CSV 내려받기</button></div><div class="grid g4" style="margin-top:12px"><div class="stat"><div class="muted">학생 수</div><div class="n">${rows.length}명</div></div><div class="stat"><div class="muted">총점 평균</div><div class="n">${fmt(avg('total'))}</div></div><div class="stat"><div class="muted">중간 평균</div><div class="n">${fmt(avg('midterm'))}</div></div><div class="stat"><div class="muted">기말 평균</div><div class="n">${fmt(avg('final_score'))}</div></div></div></div><div class="card"><div class="tablewrap"><table><thead><tr><th>학번</th><th>이름</th><th>듣기 원점수</th><th>중간/30</th><th>결석</th><th>지각</th><th>조퇴</th><th>출석/20</th><th>과제</th><th>과제/20</th><th>기말 원점수</th><th>기말/30</th><th>총점/100</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.student_no||'-')}</td><td>${esc(r.name)}</td><td>${r.quiz_got}/${r.quiz_max}</td><td>${fmt(r.midterm)}</td><td>${r.absent_periods}</td><td>${r.late_periods}</td><td>${r.early_periods}</td><td>${fmt(r.attendance,3)}</td><td>${r.homework_done}/${r.homework_total}</td><td>${fmt(r.homework_score)}</td><td>${r.final_raw}/20</td><td>${fmt(r.final_score)}</td><td><b>${fmt(r.total)}</b></td></tr>`).join('')}</tbody></table></div></div>`;
+  pane.innerHTML=`<div class="card"><div class="row"><div><h3 class="section-title">${esc(courseLabel(teacherCourse))} 성적</h3><div class="muted">듣기 30 + 출석 20 + 과제 20 + 기말 30 = 100점</div><div class="muted" style="font-size:11px;margin-top:4px">성적 화면 수정 확인 · 2026-11-17 B</div></div><button id="downloadCsv" class="primary">CSV 내려받기</button></div><div class="grid g4" style="margin-top:12px"><div class="stat"><div class="muted">학생 수</div><div class="n">${rows.length}명</div></div><div class="stat"><div class="muted">총점 평균</div><div class="n">${fmt(avg('total'))}</div></div><div class="stat"><div class="muted">중간 평균</div><div class="n">${fmt(avg('midterm'))}</div></div><div class="stat"><div class="muted">기말 평균</div><div class="n">${fmt(avg('final_score'))}</div></div></div></div><div class="card"><div class="tablewrap"><table><thead><tr><th>학번</th><th>이름</th><th>듣기 원점수</th><th>중간/30</th><th>결석</th><th>지각</th><th>조퇴</th><th>출석/20</th><th>과제</th><th>과제/20</th><th>기말 원점수</th><th>기말/30</th><th>총점/100</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.student_no||'-')}</td><td>${esc(r.name)}</td><td>${r.quiz_got}/${r.quiz_max}</td><td>${fmt(r.midterm)}</td><td>${r.absent_periods}</td><td>${r.late_periods}</td><td>${r.early_periods}</td><td>${fmt(r.attendance,3)}</td><td>${r.homework_done}/${r.homework_total}</td><td>${fmt(r.homework_score)}</td><td>${r.final_raw}/${r.final_max}</td><td>${fmt(r.final_score)}</td><td><b>${fmt(r.total)}</b></td></tr>`).join('')}</tbody></table></div></div>`;
   $('#downloadCsv').onclick=()=>downloadChineseCsv(rows,`${sem.name}_${courseLabel(teacherCourse)}`)
 }
-function downloadChineseCsv(rows,name){const head=['학번','이름','듣기원점수','듣기만점','중간30','결석교시','지각','조퇴','출석20','과제완료','과제전체','과제20','기말원점수','기말30','총점100'];const lines=[head.join(','),...rows.map(r=>[r.student_no||'',csvCell(r.name),r.quiz_got,r.quiz_max,fmt(r.midterm),r.absent_periods,r.late_periods,r.early_periods,fmt(r.attendance,3),r.homework_done,r.homework_total,fmt(r.homework_score),r.final_raw,fmt(r.final_score),fmt(r.total)].join(','))];saveCsv(lines,name)}
+function downloadChineseCsv(rows,name){const head=['학번','이름','듣기원점수','듣기만점','중간30','결석교시','지각','조퇴','출석20','과제완료','과제전체','과제20','기말원점수','기말만점','기말30','총점100'];const lines=[head.join(','),...rows.map(r=>[r.student_no||'',csvCell(r.name),r.quiz_got,r.quiz_max,fmt(r.midterm),r.absent_periods,r.late_periods,r.early_periods,fmt(r.attendance,3),r.homework_done,r.homework_total,fmt(r.homework_score),r.final_raw,r.final_max||20,fmt(r.final_score),fmt(r.total)].join(','))];saveCsv(lines,name)}
 
 async function renderTeacherLargeGrades(){
   const pane=$('#tgrades'),sem=selectedSemester(),sl=course(teacherCourse).slot;pane.innerHTML='<div class="card">성적 계산 중…</div>';
