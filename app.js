@@ -586,11 +586,12 @@ async function renderLargeFinal(preloaded=null){
   const {data,error}=preloaded!==null?{data:preloaded,error:null}:await sb.rpc('lg_get_final_status',{p_token:studentToken});
   if(error||!data?.ok){$('#finalPane').innerHTML='<div class="card bad">기말고사 상태를 확인할 수 없습니다.</div>';return}
   liveFinalSignature=liveSignature('final',data);
-  if(data.submitted){$('#finalPane').innerHTML=`<div class="card"><h3 class="section-title">논술형 기말고사</h3>${examLaptopGuide(data.needs_code)}${completedSubmitButton()}<div class="ok" style="margin-top:8px">서버 저장 확인${data.submitted_at?` · ${esc(fmtDT(data.submitted_at))}`:''}</div><div class="muted" style="margin-top:8px">${!data.results_published?'기말고사 점수는 교수자 최종 승인 후 공개됩니다.':`최종 기말고사 점수 ${data.final_score==null?'-':fmt(data.final_score)} / 30`}</div></div>`;return}
-  if(data.closed){$('#finalPane').innerHTML=`<div class="card"><h3 class="section-title">논술형 기말고사</h3>${examLaptopGuide(data.needs_code)}<div class="bad">기말고사 답안 제출이 마감되었습니다. 임시저장 및 최종제출을 할 수 없습니다.</div></div>`;return}
-  if(!data.open){$('#finalPane').innerHTML=`<div class="card">${examLaptopGuide(data.needs_code)}<div class="muted">기말고사가 아직 공개되지 않았습니다.</div></div>`;return}
-  $('#finalPane').innerHTML=`<div class="card"><h3 class="section-title">논술형 기말고사</h3>${examLaptopGuide(data.needs_code)}<div class="notice">노트북으로 답안을 작성합니다. 답안은 임시저장할 수 있고 최종 제출 후에는 수정할 수 없습니다.</div>${data.needs_code?'<label style="display:block;margin-top:12px">시험 접속코드<input id="examAccessCode" autocomplete="off"></label>':''}<button id="openEssay" class="primary" style="margin-top:10px">문제 열기</button><div id="essayStartMsg" class="muted" style="margin-top:8px"></div></div>`;
+  if(data.submitted){$('#finalPane').innerHTML=`<div class="card"><h3 class="section-title">논술형 기말고사</h3>${completedSubmitButton()}<div class="ok" style="margin-top:8px">서버 저장 확인${data.submitted_at?` · ${esc(fmtDT(data.submitted_at))}`:''}</div><div class="muted" style="margin-top:8px">${!data.results_published?'기말고사 점수는 교수자 최종 승인 후 공개됩니다.':`최종 기말고사 점수 ${data.final_score==null?'-':fmt(data.final_score)} / 30`}</div></div>`;return}
+  if(data.closed){$('#finalPane').innerHTML=`<div class="card"><h3 class="section-title">논술형 기말고사</h3><div class="bad">기말고사 답안 제출이 마감되었습니다. 임시저장 및 최종제출을 할 수 없습니다.</div></div>`;return}
+  if(!data.open){$('#finalPane').innerHTML=`<div class="card"><div class="muted">기말고사가 아직 공개되지 않았습니다.</div></div>`;return}
+  $('#finalPane').innerHTML=`<div class="card"><h3 class="section-title">논술형 기말고사</h3>${data.needs_code?'<label style="display:block;margin-top:12px">시험 접속코드<input id="examAccessCode" autocomplete="off"></label>':''}<button id="openEssay" class="primary" style="margin-top:10px">문제 열기</button><div id="essayStartMsg" class="muted" style="margin-top:8px"></div></div>`;
   $('#openEssay').onclick=()=>{largeExamAccessCode=data.needs_code?$('#examAccessCode').value.trim():'';startLargeEssay()};
+  if(!data.needs_code){$('#openEssay').hidden=true;await startLargeEssay();if($('#openEssay'))$('#openEssay').hidden=false;}
 }
 async function startLargeEssay(){
   const {data,error}=await sb.rpc('lg_get_final_exam',{p_token:studentToken,p_access_code:largeExamAccessCode});
