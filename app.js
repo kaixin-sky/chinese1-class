@@ -35,7 +35,7 @@ function setMode(m){if(m==='t')stopLive(true);$('#studentSection').classList.tog
 $('#studentMode').onclick=()=>setMode('s');$('#teacherMode').onclick=()=>setMode('t');
 function baseUrl(){return new URL(location.origin+location.pathname)}
 const STUDENT_SITE_URL='https://kaixin-sky.github.io/chinese1-class/';
-function examLaptopGuide(needsCode=false){return `<div class="notice" style="margin-bottom:12px"><b>노트북 접속 방법</b><br>① Chrome 또는 Edge 실행 → ② <a href="${STUDENT_SITE_URL}" target="_blank" rel="noopener">${STUDENT_SITE_URL}</a> 접속 → ③ 학생 선택 → ④ 교수자 QR 접속 정보 확인 → ⑤ 학번+이름 로그인 → ⑥ 기말고사 메뉴 진입${needsCode?' → ⑦ 교수님이 알려주는 시험 접속코드 입력':''}</div>`}
+function examLaptopGuide(needsCode=false){if(student?.course==='large1'||student?.course==='large2')return '';return `<div class="notice" style="margin-bottom:12px"><b>노트북 접속 방법</b><br>① Chrome 또는 Edge 실행 → ② <a href="${STUDENT_SITE_URL}" target="_blank" rel="noopener">${STUDENT_SITE_URL}</a> 접속 → ③ 학생 선택 → ④ 교수자 QR 접속 정보 확인 → ⑤ 학번+이름 로그인 → ⑥ 기말고사 메뉴 진입${needsCode?' → ⑦ 교수님이 알려주는 시험 접속코드 입력':''}</div>`}
 function courseLabel(key){return courseNames[key]||course(key).defaultName||course(key).label}
 function courseDisplayText(key){const slot=course(key).label,actual=courseLabel(key);return actual&&actual!==slot?`${slot} · ${actual}`:slot}
 function setStudentCourse(key){if(!COURSES[key])return;selectedStudentCourse=key;$$('#studentCoursePick button').forEach(b=>b.classList.toggle('active',b.dataset.course===key));$('#loginMsg').textContent=`${courseDisplayText(key)} 학생 로그인`;}
