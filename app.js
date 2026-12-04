@@ -1331,7 +1331,7 @@ async function renderTeacherAttendance(){
     const anyGateOpen=controls.some(c=>c.start_state==='open'||c.end_state==='open');
 
     $('#taBody').innerHTML=`
-      ${auto?'<div class="notice" style="margin-bottom:10px"><b>1·15주차 자동 출석 고정</b><br>수강 정정 및 기말고사 기간이므로 모든 학생의 1·15주차 1·2·3교시는 자동으로 출석 처리됩니다. 출석 단어 입력과 주차 확정 작업이 필요하지 않습니다.</div>':''}
+      ${auto?`<div class="notice" style="margin-bottom:10px"><b>${w}주차 자동 출석 고정</b><br>${w===1?'수강 정정기간':'기말고사 기간'}이므로 모든 학생의 ${w}주차 1·2·3교시는 자동으로 출석 처리됩니다. 출석 단어 입력과 주차 확정 작업이 필요하지 않습니다.</div>`:''}
       ${!auto&&!week?.finalized?'<div class="notice" style="margin-bottom:10px"><b>교시별 출석 열기·마감</b><br><b style="color:#15803d">초록색 = 출석 입력 진행 중(교수자 화면)</b> · <b style="color:#dc2626">빨간색 = 출석 입력 마감</b> · <b style="color:#6b7280">회색 = 출석 시작 전 대기</b>.<br>학생 화면에서는 파란색 = 입력 가능, 초록색 = 출석 확인 완료, 빨간색 = 미완료 상태에서 마감, 회색 = 대기로 표시됩니다. 종료 출석을 열면 그 교시의 시작 출석은 자동 마감됩니다.</div>':''}
       ${!auto&&week?.finalized?'<div class="notice" style="margin-bottom:10px"><b>교수자 출석 수정 가능</b><br>학생별 상태를 바꾼 뒤 <b>수정 저장</b>을 누르세요. 학생이 실제 입력한 시간은 수정해도 보존되며, 교수 수정 이력도 별도로 기록됩니다.</div>':''}
       ${!auto&&!week?.finalized?'<div class="muted" style="margin-bottom:10px">학생별 출석 수정은 먼저 이 주차의 출석을 확정한 뒤 사용할 수 있습니다. <b>기록 보기</b>는 확정 전에도 사용할 수 있습니다.</div>':''}
@@ -1348,7 +1348,7 @@ async function renderTeacherAttendance(){
           </div>`;
         }).join('')}
       </div>
-      <div class="row"><button id="saveWords" class="primary" ${auto||week?.finalized?'disabled':''}>${auto?'자동 출석 주차 단어 입력 불필요':'6개 단어 저장'}</button><button id="finalizeWeek" class="${week?.finalized?'danger':''}" ${auto?'disabled':''}>${auto?'1·15주차 자동 출석 고정':(week?.finalized?'주차 확정 해제':'이 주차 출석 확정')}</button></div>
+      <div class="row"><button id="saveWords" class="primary" ${auto||week?.finalized?'disabled':''}>${auto?`${w}주차 단어 입력 불필요`:'6개 단어 저장'}</button><button id="finalizeWeek" class="${week?.finalized?'danger':''}" ${auto?'disabled':''}>${auto?`${w}주차 자동 출석 고정`:(week?.finalized?'주차 확정 해제':'이 주차 출석 확정')}</button></div>
       <div id="taMsg" class="muted" style="margin-top:8px"></div>
       <div class="q"><b>${w}주차 상태: ${auto?'자동 출석 확정':(week?.finalized?'확정됨':'아직 미확정')}</b>${anyGateOpen?' · <span style="color:#15803d">출석 입력 진행 중</span>':''}</div>
       ${!auto?`<div class="card" style="margin-top:12px;background:#f8fbff"><h4 style="margin:0 0 8px">4과목 통합 공결 반영</h4><div class="muted">소형1·소형2·대형1·대형2 공결 자료를 <b>한 파일에 함께 넣어도 됩니다.</b> 파일의 <b>과목명</b>을 먼저 확인한 뒤 해당 과목 학생 명단에서 학번을 우선으로 자동 매칭하고, 날짜가 있으면 그 과목의 1주차 시작일을 기준으로 주차를 계산합니다. 인천대 공결 엑셀의 <b>공결 요청 기간</b>은 확인용으로 함께 보여주고, 실제 출석 반영은 <b>교과목명 + 수업일자/교시</b>를 기준으로 처리합니다. 원자료의 <b>4·5·6교시는 수업의 1·2·3교시</b>로 자동 변환합니다. 과목명이 없거나 판단할 수 없는 행은 자동 반영하지 않고 <b>확인 필요</b>로 따로 보여줍니다. 실제 반영은 대상 주차가 이미 확정된 경우에만 됩니다.</div><div class="row" style="margin-top:10px;gap:10px;flex-wrap:wrap"><label style="display:flex;align-items:center;gap:5px"><input type="checkbox" data-excuse-default-period="1" checked style="width:auto;min-height:auto">1교시</label><label style="display:flex;align-items:center;gap:5px"><input type="checkbox" data-excuse-default-period="2" checked style="width:auto;min-height:auto">2교시</label><label style="display:flex;align-items:center;gap:5px"><input type="checkbox" data-excuse-default-period="3" checked style="width:auto;min-height:auto">3교시</label><input id="excuseFile" type="file" accept=".xlsx,.xls,.csv,.txt" style="max-width:360px"><button id="analyzeExcuse">4과목 파일 분석</button></div><div id="excusePreview" class="muted" style="margin-top:10px"></div></div>`:''}
