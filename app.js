@@ -1620,7 +1620,7 @@ async function renderTeacherQuiz(){
   try{
     const rr=await Promise.all([
       sb.from(`${p}_students`).select('id,student_no,name').eq('semester_id',sem.id).order('student_no'),
-      sb.from(`${p}_quiz_submissions`).select('student_id,quiz_id,submitted_at').eq('semester_id',sem.id),
+      (async()=>{const data=[];for(const q of qs||[]){const r=await sb.from(`${p}_quiz_submissions`).select('student_id,quiz_id,submitted_at').eq('semester_id',sem.id).eq('quiz_id',q.id);if(r.error)return r;data.push(...(r.data||[]));}return {data,error:null};})(),
       teacherCourse==='chinese1'?sb.from('c1_quiz_manual_grades').select('student_id,quiz_id,score').eq('semester_id',sem.id):Promise.resolve({data:[],error:null})
     ]);
     if(rr[0].error)throw rr[0].error;
