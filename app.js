@@ -128,7 +128,12 @@ async function refreshLive(){
       if(!error&&data?.ok&&valid()&&liveSignature('final',data)!==liveFinalSignature){
         const editing=$('#finalPane [data-submit-exam], #finalPane [data-essay-id]');
         const access=$('#examAccessCode');
-        if(editing||(access&&(access.value.trim()||document.activeElement===access))){
+        if(!isChinese(key)&&!data.open&&!data.closed&&!data.submitted){
+          if($('#finalPane [data-essay-id]'))largePausedDrafts.set(token,collectEssayAnswers());
+          await renderLargeFinal(data);
+        }else if(!isChinese(key)&&data.submitted){
+          largePausedDrafts.delete(token);await renderLargeFinal(data);
+        }else if(editing||(access&&(access.value.trim()||document.activeElement===access))){
           if(data.closed){
             liveMarkClosed($('#finalPane [data-submit-exam], #submitEssay'));
             const save=$('#saveDraft');if(save)save.disabled=true;
@@ -581,6 +586,7 @@ async function renderChineseFinal(preloaded=null){
   if(data.open){$('#finalPane').innerHTML=head+`<div class="q"><div class="row"><b>기말고사 · ${n}문항</b><button id="startFinal" class="primary">응시</button></div></div></div>`;$('#startFinal').onclick=()=>showChineseExam(1,n,true);return}
   $('#finalPane').innerHTML=head+'<div class="muted">기말고사 시작 대기 중입니다.</div></div>';
 }
+const largePausedDrafts=new Map();
 async function renderLargeFinal(preloaded=null){
   clearInterval(draftTimer);draftTimer=null;largeExamAccessCode='';
   const {data,error}=preloaded!==null?{data:preloaded,error:null}:await sb.rpc('lg_get_final_status',{p_token:studentToken});
@@ -596,7 +602,8 @@ async function renderLargeFinal(preloaded=null){
 async function startLargeEssay(){
   const {data,error}=await sb.rpc('lg_get_final_exam',{p_token:studentToken,p_access_code:largeExamAccessCode});
   if(error||!data?.ok){msg($('#essayStartMsg'),data?.message||error?.message||'시험을 열 수 없습니다.');return}
-  const qs=data.questions||[],answers=data.answers||{};
+  const qs=data.questions||[],answers={...(data.answers||{}),...(largePausedDrafts.get(studentToken)||{})};
+  largePausedDrafts.delete(studentToken);
   $('#finalPane').innerHTML=`<div class="card essay"><div class="row"><div><h3 class="section-title">논술형 기말고사</h3><div class="muted">전체 ${fmt(qs.reduce((s,q)=>s+Number(q.max_score||0),0),0)}점</div></div><div id="draftStatus" class="muted">답안 작성 중</div></div>${qs.map((q,i)=>`<div class="q"><div class="row"><b>${i+1}. ${esc(q.prompt)}</b><span class="badge">${fmt(q.max_score,0)}점</span></div><textarea data-essay-id="${esc(q.id)}" placeholder="답안을 작성하세요">${esc(answers[q.id]||'')}</textarea><div class="muted right"><span data-count-for="${esc(q.id)}">${String(answers[q.id]||'').length}</span>자</div></div>`).join('')}<div class="row"><button id="saveDraft">임시저장</button><button id="submitEssay" class="primary">제출</button></div><div id="essayMsg" class="muted" style="margin-top:8px"></div></div>`;
   $('#finalPane').querySelectorAll('[data-essay-id]').forEach(t=>t.oninput=()=>{const c=$(`[data-count-for="${CSS.escape(t.dataset.essayId)}"]`);if(c)c.textContent=t.value.length});
   $('#saveDraft').onclick=()=>saveLargeDraft(false);setSubmitButtonState($('#submitEssay'),'ready');$('#submitEssay').onclick=submitLargeEssay;
