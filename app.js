@@ -599,17 +599,39 @@ async function renderLargeFinal(preloaded=null){
   $('#openEssay').onclick=()=>{largeExamAccessCode=data.needs_code?$('#examAccessCode').value.trim():'';startLargeEssay()};
   if(!data.needs_code){$('#openEssay').hidden=true;await startLargeEssay();if($('#openEssay'))$('#openEssay').hidden=false;}
 }
+function essayParts(prompt){
+  const lines=String(prompt||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  const a=lines.filter(x=>/^[①②③④⑤⑥⑦⑧⑨⑩]/.test(x));
+  const b=lines.filter(x=>/^\([1-4]\)/.test(x));
+  if(a.length===13&&lines.some(x=>x.includes('時(시)·習(습)과 常(상)의 관계')))return {lines,labels:a};
+  if(a.length===10&&b.length===4&&lines.some(x=>x.includes('다음 열 가지 주제')))return {lines,labels:[...b,...a]};
+  return null;
+}
+function renderEssayQuestion(q,i,answers){
+  const parts=essayParts(q.prompt),id=String(q.id),raw=String(answers[id]||'');
+  if(!parts)return '<div class="q"><div class="row"><b style="white-space:pre-wrap">'+esc(String(q.prompt).replace(/^\d+\.\s*/, (m)=>'' )&& (i+1)+'. '+String(q.prompt).replace(/^\d+\.\s*/,''))+'</b><span class="badge">'+fmt(q.max_score,0)+'점</span></div><textarea data-essay-id="'+esc(id)+'" placeholder="답안을 작성하세요">'+esc(raw)+'</textarea><div class="muted right"><span data-count-for="'+esc(id)+'">'+raw.length+'</span>자</div></div>';
+  const marker='\n\n[항목별 답안]\n',pos=raw.indexOf(marker);
+  let values={};if(pos>=0){try{values=JSON.parse(raw.slice(pos+marker.length))}catch(e){}}
+  const legacy=pos<0?raw:'';
+  let n=0;
+  return '<div class="q">'+parts.lines.map((line,j)=>{
+    if(line==='답:')return '';
+    if(!parts.labels.includes(line))return '<div style="white-space:pre-wrap;margin:12px 0;font-weight:bold">'+esc(j===0?(i+1)+'. '+line.replace(/^\d+\.\s*/,''):line)+'</div>';
+    const key=String(++n),v=String(values[key]||'');
+    return '<label style="display:block;margin:14px 0 5px;font-weight:bold">'+esc(line)+'</label><textarea style="min-height:90px" data-essay-id="'+esc(id+'::'+key)+'" data-essay-parent="'+esc(id)+'" data-essay-part="'+key+'" data-essay-label="'+esc(line)+'" placeholder="답안을 작성하세요">'+esc(v)+'</textarea><div class="muted right"><span data-count-for="'+esc(id+'::'+key)+'">'+v.length+'</span>자</div>';
+  }).join('')+(legacy?'<label>기존 임시 답안 (보존)</label><textarea data-essay-id="'+esc(id+'::legacy')+'" data-essay-parent="'+esc(id)+'" data-essay-part="legacy" data-essay-label="기존 임시 답안">'+esc(legacy)+'</textarea>':'')+'</div>';
+}
 async function startLargeEssay(){
   const {data,error}=await sb.rpc('lg_get_final_exam',{p_token:studentToken,p_access_code:largeExamAccessCode});
   if(error||!data?.ok){msg($('#essayStartMsg'),data?.message||error?.message||'시험을 열 수 없습니다.');return}
   const qs=data.questions||[],answers={...(data.answers||{}),...(largePausedDrafts.get(studentToken)||{})};
   largePausedDrafts.delete(studentToken);
-  $('#finalPane').innerHTML=`<div class="card essay"><div class="row"><div><h3 class="section-title">논술형 기말고사</h3><div class="muted">전체 ${fmt(qs.reduce((s,q)=>s+Number(q.max_score||0),0),0)}점</div></div><div id="draftStatus" class="muted">답안 작성 중</div></div>${qs.map((q,i)=>`<div class="q"><div class="row"><b>${i+1}. ${esc(q.prompt)}</b><span class="badge">${fmt(q.max_score,0)}점</span></div><textarea data-essay-id="${esc(q.id)}" placeholder="답안을 작성하세요">${esc(answers[q.id]||'')}</textarea><div class="muted right"><span data-count-for="${esc(q.id)}">${String(answers[q.id]||'').length}</span>자</div></div>`).join('')}<div class="row"><button id="saveDraft">임시저장</button><button id="submitEssay" class="primary">제출</button></div><div id="essayMsg" class="muted" style="margin-top:8px"></div></div>`;
+  $('#finalPane').innerHTML=`<div class="card essay"><div class="row"><div><h3 class="section-title">논술형 기말고사</h3><div class="muted">전체 ${fmt(qs.reduce((s,q)=>s+Number(q.max_score||0),0),0)}점</div></div><div id="draftStatus" class="muted">답안 작성 중</div></div>${qs.map((q,i)=>renderEssayQuestion(q,i,answers)).join('')}<div class="row"><button id="saveDraft">임시저장</button><button id="submitEssay" class="primary">제출</button></div><div id="essayMsg" class="muted" style="margin-top:8px"></div></div>`;
   $('#finalPane').querySelectorAll('[data-essay-id]').forEach(t=>t.oninput=()=>{const c=$(`[data-count-for="${CSS.escape(t.dataset.essayId)}"]`);if(c)c.textContent=t.value.length});
   $('#saveDraft').onclick=()=>saveLargeDraft(false);setSubmitButtonState($('#submitEssay'),'ready');$('#submitEssay').onclick=submitLargeEssay;
   clearInterval(draftTimer);draftTimer=setInterval(()=>saveLargeDraft(true),30000);
 }
-function collectEssayAnswers(){const o={};$('#finalPane').querySelectorAll('[data-essay-id]').forEach(t=>o[t.dataset.essayId]=t.value);return o}
+function collectEssayAnswers(){const o={},groups={};$('#finalPane').querySelectorAll('[data-essay-id]').forEach(t=>{const p=t.dataset.essayParent;if(!p){o[t.dataset.essayId]=t.value;return}const g=groups[p]||(groups[p]={values:{},lines:[]});g.values[t.dataset.essayPart]=t.value;g.lines.push(t.dataset.essayLabel+'\n답: '+t.value)});Object.entries(groups).forEach(([id,g])=>{o[id]=g.lines.join('\n\n')+'\n\n[항목별 답안]\n'+JSON.stringify(g.values)});return o}
 function resumeLargeDraftAutoSave(){
   if(!draftTimer&&$('#submitEssay'))draftTimer=setInterval(()=>saveLargeDraft(true),30000);
 }
