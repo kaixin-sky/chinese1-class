@@ -1885,8 +1885,8 @@ async function renderChineseRoundDetails(box,sem,p,key,rows){
  const qres=await sb.from(p+'_quizzes').select('id,round,answer_key,is_closed,counted,closed_at').eq('semester_id',sem.id).order('round');
  if(qres.error)throw qres.error;
  const qs=qres.data||[];
- const all=async(table,cols,filter)=>{let out=[];for(let i=0;;i+=500){let req=sb.from(table).select(cols).eq('semester_id',sem.id);if(filter)req=filter(req);const r=await req.order('id').range(i,i+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)return out;}};
- const [subs,att,manual,hw]=await Promise.all([all(p+'_quiz_submissions','id,student_id,quiz_id,score'),all(p+'_attendance_records','id,student_id,week,excused,start_checked_at'),p==='c1'?all('c1_quiz_manual_grades','id,student_id,quiz_id,score'):[],sb.rpc('sm_teacher_round_detail',{p_course:key,p_semester_id:sem.id})]);
+ const all=async(table,cols,filter)=>{let out=[];for(let i=0;;i+=500){let req=sb.from(table).select(cols).eq('semester_id',sem.id);if(filter)req=filter(req);const r=await req.order('student_id').order(table.includes('attendance')?'week':'quiz_id').order(table.includes('attendance')?'period':'student_id').range(i,i+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)return out;}};
+ const [subs,att,manual,hw]=await Promise.all([all(p+'_quiz_submissions','student_id,quiz_id,score'),all(p+'_attendance_records','student_id,week,excused,start_checked_at'),p==='c1'?all('c1_quiz_manual_grades','student_id,quiz_id,score'):[],sb.rpc('sm_teacher_round_detail',{p_course:key,p_semester_id:sem.id})]);
  if(hw.error)throw hw.error;
  const map=a=>new Map(a.map(x=>[x.student_id+':'+x.quiz_id,x]));
  const sm=map(subs),mm=map(manual),hm=map(hw.data||[]);
