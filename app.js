@@ -1615,7 +1615,7 @@ async function renderTeacherQuiz(){
     if(btn.disabled)return;
     const id=Number(btn.dataset.saveQuiz),card=btn.closest('.card');btn.disabled=true;
     try{
-      const changes={...readMCSettings(card),counted:card.querySelector('[data-qcounted]').checked,scheduled_week:Number(card.querySelector('[data-qweek]').value)};
+      const changes={...readMCSettings(card,qs.find(q=>Number(q.id)===id)?.answer_key.length),counted:card.querySelector('[data-qcounted]').checked,scheduled_week:Number(card.querySelector('[data-qweek]').value)};
       const {error}=await sb.from(`${p}_quizzes`).update(changes).eq('semester_id',sem.id).eq('id',id);if(error)throw error;
       if(changes.is_open)card.querySelector('[data-qcount]').disabled=true;
       msg(card.querySelector('[data-mc-msg]'),'설정 저장 완료',true);publishLive(sem.id,teacherCourse,'quiz');
@@ -1675,7 +1675,7 @@ function quizEditor(q,submitted,total,isFinal=false){
   const count=q.answer_key.length,vals=Array.from({length:20},(_,i)=>q.answer_key[i]||'A');
   const label=isFinal?'기말고사':`제${q.round}차`,locked=!!(q.is_open||q.is_closed||Number(submitted)>0);
   const status=(q.is_closed?'제출 마감됨 · ':'')+(submitted==null?'제출현황 확인 중…':`답안 제출 ${submitted}/${total}`);
-  return `<div class="card"><div class="row"><div><h3 style="margin:0">${label}</h3>${isFinal?'<div class="muted">객관식 · 기말 성적 30점 환산</div>':''}</div><div class="toolbar"><b data-qstatus="${q.id}">${status}</b><button data-missing-quiz="${q.id}">미제출자 보기</button>${q.is_closed?'':`<button data-close-quiz="${q.id}" data-round="${q.round||1}" class="danger">${label} 답안 제출 마감</button>`}</div></div><div id="missingQuiz${q.id}" style="margin-top:8px"></div><div class="toolbar" style="margin-top:10px">${isFinal?'':`<label>실시 주차 (참고용)<select data-qweek>${weekOpts(q._display_week)}</select></label>`}<label>문항 수<select data-qcount ${locked?'disabled':''}>${Array.from({length:16},(_,i)=>i+5).map(n=>`<option value="${n}" ${n===count?'selected':''}>${n}문항</option>`).join('')}</select></label><label style="display:flex;align-items:center;gap:6px"><input data-qopen type="checkbox" style="width:auto;min-height:auto" ${q.is_open?'checked':''} ${q.is_closed?'disabled':''}> 학생에게 공개</label>${isFinal?'':`<label style="display:flex;align-items:center;gap:6px"><input data-qcounted type="checkbox" style="width:auto;min-height:auto" ${q.counted?'checked':''}> 중간고사 반영</label>`}</div><div class="ansgrid" style="margin-top:10px">${vals.map((a,i)=>`<label data-mc-answer-row style="${i>=count?'display:none':''}">${i+1}번<select data-qans ${i>=count?'disabled':''}>${['A','B','C','D'].map(c=>`<option ${a===c?'selected':''}>${c}</option>`).join('')}</select></label>`).join('')}</div><button data-save-quiz="${q.id}" class="primary" style="margin-top:10px">설정 저장</button><div data-mc-msg class="muted" style="margin-top:8px"></div></div>`
+  return `<div class="card"><div class="row"><div><h3 style="margin:0">${label}</h3>${isFinal?'<div class="muted">객관식 · 기말 성적 30점 환산</div>':''}</div><div class="toolbar"><b data-qstatus="${q.id}">${status}</b><button data-missing-quiz="${q.id}">미제출자 보기</button>${q.is_closed?'':`<button data-close-quiz="${q.id}" data-round="${q.round||1}" class="danger">${label} 답안 제출 마감</button>`}</div></div><div id="missingQuiz${q.id}" style="margin-top:8px"></div><div class="toolbar" style="margin-top:10px">${isFinal?'':`<label>실시 주차 (참고용)<select data-qweek>${weekOpts(q._display_week)}</select></label>`}<label>문항 수<select data-qcount ${locked?'disabled':''}>${(isFinal?[20]:[...new Set([5,6,count])].sort((a,b)=>a-b)).map(n=>`<option value="${n}" ${n===count?'selected':''}>${n}문항</option>`).join('')}</select></label><label style="display:flex;align-items:center;gap:6px"><input data-qopen type="checkbox" style="width:auto;min-height:auto" ${q.is_open?'checked':''} ${q.is_closed?'disabled':''}> 학생에게 공개</label>${isFinal?'':`<label style="display:flex;align-items:center;gap:6px"><input data-qcounted type="checkbox" style="width:auto;min-height:auto" ${q.counted?'checked':''}> 중간고사 반영</label>`}</div><div class="ansgrid" style="margin-top:10px">${vals.map((a,i)=>`<label data-mc-answer-row style="${i>=count?'display:none':''}">${i+1}번<select data-qans ${i>=count?'disabled':''}>${['A','B','C','D'].map(c=>`<option ${a===c?'selected':''}>${c}</option>`).join('')}</select></label>`).join('')}</div><button data-save-quiz="${q.id}" class="primary" style="margin-top:10px">설정 저장</button><div data-mc-msg class="muted" style="margin-top:8px"></div></div>`
 }
 function bindMCQuestionCounts(pane){
   pane.querySelectorAll('[data-qcount]').forEach(sel=>{sel.onchange=()=>{
@@ -1683,9 +1683,9 @@ function bindMCQuestionCounts(pane){
     card.querySelectorAll('[data-mc-answer-row]').forEach((row,i)=>{row.style.display=i<n?'':'none';row.querySelector('select').disabled=i>=n;});
   }});
 }
-function readMCSettings(card){
+function readMCSettings(card,existingCount=null){
   const n=Number(card.querySelector('[data-qcount]').value);
-  if(!Number.isInteger(n)||n<5||n>20)throw Error('문항 수는 5~20문항이어야 합니다.');
+  if(!Number.isInteger(n)||(![5,6].includes(n)&&n!==existingCount))throw Error('듣기평가는 5~6문항이어야 합니다. 기존 문항 수는 그대로 보존할 수 있습니다.');
   return {answer_key:[...card.querySelectorAll('[data-qans]')].slice(0,n).map(x=>x.value),is_open:card.querySelector('[data-qopen]').checked};
 }
 async function renderTeacherFinal(){if(isChinese(teacherCourse))return renderTeacherChineseFinal();return renderTeacherLargeFinal()}
@@ -1814,7 +1814,7 @@ async function renderTeacherChineseHomework(){
       if(error||!data?.ok||!data.token)throw Error(error?.message||data?.message||'QR 생성 실패');
       activeQuiz=id;url.searchParams.set('hwround',String(id));url.searchParams.set('roundqr',data.token);
       qrBox.innerHTML=`<div class="q"><div class="row"><b>제${round}차 과제물 검사 QR</b><button id="stopRoundHw" class="danger">QR 검사 종료</button></div><div id="roundHwImg" class="qrbox" style="margin-top:8px"></div><div class="muted">시간 제한 없음 · 해당 차수만 인정 · 종료 후 재사용 가능</div></div>`;
-      new QRCode($('#roundHwImg'),{text:url.href,width:260,height:260});
+      new QRCode($('#roundHwImg'),{text:url.href,width:320,height:320,correctLevel:QRCode.CorrectLevel.L});
       $('#stopRoundHw').onclick=async()=>{
         if(busy||!valid())return;busy=true;
         const stop=$('#stopRoundHw');stop.disabled=true;
