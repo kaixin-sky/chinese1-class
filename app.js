@@ -1683,9 +1683,10 @@ function bindMCQuestionCounts(pane){
     card.querySelectorAll('[data-mc-answer-row]').forEach((row,i)=>{row.style.display=i<n?'':'none';row.querySelector('select').disabled=i>=n;});
   }});
 }
-function readMCSettings(card,existingCount=null){
+function readMCSettings(card,existingCount=null,isFinal=false){
   const n=Number(card.querySelector('[data-qcount]').value);
-  if(!Number.isInteger(n)||(![5,6].includes(n)&&n!==existingCount))throw Error('듣기평가는 5~6문항이어야 합니다. 기존 문항 수는 그대로 보존할 수 있습니다.');
+  if(isFinal&&n!==20)throw Error('기말고사는 20문항이어야 합니다.');
+  if(!isFinal&&(!Number.isInteger(n)||(![5,6].includes(n)&&n!==existingCount)))throw Error('듣기평가는 5~6문항이어야 합니다. 기존 문항 수는 그대로 보존할 수 있습니다.');
   return {answer_key:[...card.querySelectorAll('[data-qans]')].slice(0,n).map(x=>x.value),is_open:card.querySelector('[data-qopen]').checked};
 }
 async function renderTeacherFinal(){if(isChinese(teacherCourse))return renderTeacherChineseFinal();return renderTeacherLargeFinal()}
@@ -1747,7 +1748,7 @@ async function renderTeacherChineseFinal(){
     if(save.disabled)return;save.disabled=true;
     const card=save.closest('.card');
     try{
-      const changes=readMCSettings(card);
+      const changes=readMCSettings(card,null,true);
       const {error}=await sb.from(`${p}_final_exam`).update(changes).eq('semester_id',sem.id);if(error)throw error;
       if(changes.is_open)card.querySelector('[data-qcount]').disabled=true;
       msg(card.querySelector('[data-mc-msg]'),'설정 저장 완료',true);publishLive(sem.id,key,'final');
