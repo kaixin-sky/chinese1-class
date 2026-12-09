@@ -1810,6 +1810,13 @@ async function showEssayDetail(studentId,roster,subMap,questions,semId,sl,refres
 }
 
 async function renderTeacherHomework(){if(isChinese(teacherCourse))return renderTeacherChineseHomework();return renderTeacherLargeHomework()}
+async function refreshRecentHomework(box,key,sem,quiz=null){
+ if(!box||!box.isConnected)return;const seq=(box._recentSeq||0)+1;box._recentSeq=seq;
+ const {data,error}=await sb.rpc('teacher_recent_homework',{p_course:key,p_semester_id:sem,p_quiz_id:quiz});
+ if(!box.isConnected||box._recentSeq!==seq)return;
+ if(error){box.textContent='최근 인증 조회 실패 · 다음 갱신 때 재시도';return}
+ const rows=Array.isArray(data)?data:[];box.innerHTML='<h3 class="section-title">최근 과제 QR 인증 (최대 10명)</h3><div class="muted">교수자·조교 공통 기록 · 이름과 실제 제출 학생을 대조하세요.</div>'+ (rows.length?rows.map((r,i)=>'<div class="q" style="margin:5px 0"><div style="font-size:'+(i===0?'22':'16')+'px;color:#15803d;font-weight:700">'+esc(r.name)+' · 제출 완료</div><div>'+esc(r.student_no||'-')+' · '+esc(new Date(r.confirmed_at).toLocaleTimeString())+'</div></div>').join(''):'<div class="muted">아직 인증 기록이 없습니다.</div>');
+}
 async function renderTeacherChineseHomework(){
   const pane=$('#thomework'),sem=selectedSemester(),key=teacherCourse;
   if(!sem)return;
@@ -1823,6 +1830,8 @@ async function renderTeacherChineseHomework(){
     if(!valid()||seq!==request)return;
     if(error||!data?.ok){msg(message,error?.message||data?.message||'현황 확인 실패');return}
     const rows=data.rows||[];
+    if(activeQuiz!==null)await refreshRecentHomework(qrBox.querySelector('[data-recent-hw]'),key,sem.id,activeQuiz);
+    if(!valid()||seq!==request)return;
     box.innerHTML=rows.length?rows.map(r=>`<div class="q"><div class="row"><div><b>제${r.round}차 과제물</b><div class="muted">자동 ${r.auto_count}명 · QR/기존 인정 ${r.qr_count}명 · 미제출 ${r.pending_count}명 / 전체 ${r.total_students}명 · ${r.qr_open?'검사 중':'검사 대기'}</div></div><button class="primary" data-round-qr="${r.quiz_id}" data-round-no="${r.round}">${r.qr_open?'QR 다시 보기':'QR 검사 시작'}</button></div></div>`).join(''):'<div class="muted">마감된 성적 반영 듣기평가가 없습니다.</div>';
     box.querySelectorAll('[data-round-qr]').forEach(btn=>btn.onclick=()=>openQR(Number(btn.dataset.roundQr),Number(btn.dataset.roundNo),btn));
   }
@@ -1835,7 +1844,7 @@ async function renderTeacherChineseHomework(){
       if(!valid())return;
       if(error||!data?.ok||!data.token)throw Error(error?.message||data?.message||'QR 생성 실패');
       activeQuiz=id;url.searchParams.set('hwround',String(id));url.searchParams.set('roundqr',data.token);
-      qrBox.innerHTML=`<div class="q"><div class="row"><b>제${round}차 과제물 검사 QR</b><button id="stopRoundHw" class="danger">QR 검사 종료</button></div><div id="roundHwImg" class="qrbox" style="margin-top:8px"></div><div class="muted">시간 제한 없음 · 해당 차수만 인정 · 종료 후 재사용 가능</div></div>`;
+      qrBox.innerHTML=`<div class="q"><div class="row"><b>제${round}차 과제물 검사 QR</b><button id="stopRoundHw" class="danger">QR 검사 종료</button></div><div id="roundHwImg" class="qrbox" style="margin-top:8px"></div><div class="muted">시간 제한 없음 · 해당 차수만 인정 · 종료 후 재사용 가능</div><div data-recent-hw class="q"></div></div>`;
       new QRCode($('#roundHwImg'),{text:url.href,width:320,height:320,correctLevel:QRCode.CorrectLevel.L});
       $('#stopRoundHw').onclick=async()=>{
         if(busy||!valid())return;busy=true;
@@ -1857,9 +1866,9 @@ async function renderTeacherChineseHomework(){
   if(valid()){clearInterval(homeworkQrTimer);homeworkQrTimer=setInterval(()=>{if(valid()&&!busy&&!document.hidden)load()},5000)}
 }
 async function renderTeacherLargeHomework(){
-  clearInterval(homeworkQrTimer);homeworkQrTimer=null;const pane=$('#thomework'),sem=selectedSemester(),sl=course(teacherCourse).slot;pane.innerHTML=`<div class="card bigqr"><div class="row"><div><h3 class="section-title">${esc(courseLabel(teacherCourse))} 기말 과제 제출 QR</h3><div class="muted">기말고사 당일 한 번 사용 · 학생별 1회만 인정 · 여러 학생 동시 인증 가능</div></div><div><button id="startDynQR" class="primary">과제 QR 시작</button> <button id="stopDynQR" class="danger">QR 종료</button></div></div><div class="notice" style="margin-top:10px">학생은 퇴실하면서 실물 과제를 교수님께 제출한 직후 교수님 휴대폰의 QR을 찍습니다. 교수자와 조교는 동일한 고정 QR을 공유하며 QR 종료 전까지 인증할 수 있습니다. 학생 휴대폰은 미리 해당 과목에 로그인해 두는 것이 좋습니다.</div><div id="dynStatus" class="q"><b>상태 확인 중…</b></div><div id="dynQR" class="qrbox"></div><div id="dynMsg" class="muted" style="margin-top:8px"></div></div>`;
-  let shownUrl='';
-  const update=async()=>{const {data,error}=await sb.rpc('lg_get_homework_qr',{p_semester_id:sem.id,p_slot:sl});if(error){msg($('#dynMsg'),error.message);return}$('#dynStatus').innerHTML=`<b>${data?.active?'QR 작동 중':'QR 꺼짐'} · 제출 확인 ${data?.confirmed||0}/${data?.total||0}명</b>`;const box=$('#dynQR');if(data?.active&&data.token){let url;try{url=await makeSemesterStudentUrl(sem.id,teacherCourse)}catch(e){msg($('#dynMsg'),e?.message||'학생 QR 생성 실패');return}url.searchParams.set('hwtoken',data.token);if(shownUrl!==url.href){box.innerHTML='';try{new QRCode(box,{text:url.href,width:320,height:320,correctLevel:QRCode.CorrectLevel.L});shownUrl=url.href;}catch(e){msg($('#dynMsg'),'QR 생성 실패: '+(e?.message||e));return;}}$('#dynMsg').textContent='고정 QR · 종료 전까지 유효';$('#dynMsg').className='ok'}else {shownUrl='';$('#dynMsg').textContent='';box.innerHTML='<div class="muted">[과제 QR 시작]을 누르면 이곳에 큰 QR이 표시됩니다.</div>'}};
+  clearInterval(homeworkQrTimer);homeworkQrTimer=null;const pane=$('#thomework'),sem=selectedSemester(),key=teacherCourse,sl=course(key).slot;pane.innerHTML=`<div class="card bigqr"><div class="row"><div><h3 class="section-title">${esc(courseLabel(teacherCourse))} 기말 과제 제출 QR</h3><div class="muted">기말고사 당일 한 번 사용 · 학생별 1회만 인정 · 여러 학생 동시 인증 가능</div></div><div><button id="startDynQR" class="primary">과제 QR 시작</button> <button id="stopDynQR" class="danger">QR 종료</button></div></div><div class="notice" style="margin-top:10px">학생은 퇴실하면서 실물 과제를 교수님께 제출한 직후 교수님 휴대폰의 QR을 찍습니다. 교수자와 조교는 동일한 고정 QR을 공유하며 QR 종료 전까지 인증할 수 있습니다. 학생 휴대폰은 미리 해당 과목에 로그인해 두는 것이 좋습니다.</div><div id="dynStatus" class="q"><b>상태 확인 중…</b></div><div id="dynQR" class="qrbox"></div><div id="dynMsg" class="muted" style="margin-top:8px"></div><div id="largeRecentHw" class="q"></div></div>`;
+  let shownUrl='';const recent=$('#largeRecentHw');const valid=()=>recent?.isConnected&&teacherCourse===key&&Number(selectedSemester()?.id)===Number(sem.id)&&currentTeacherTab==='homework';
+  const update=async()=>{if(!valid())return;const {data,error}=await sb.rpc('lg_get_homework_qr',{p_semester_id:sem.id,p_slot:sl});if(!valid())return;void refreshRecentHomework(recent,sl,sem.id);if(error){msg($('#dynMsg'),error.message);return}$('#dynStatus').innerHTML=`<b>${data?.active?'QR 작동 중':'QR 꺼짐'} · 제출 확인 ${data?.confirmed||0}/${data?.total||0}명</b>`;const box=$('#dynQR');if(data?.active&&data.token){let url;try{url=await makeSemesterStudentUrl(sem.id,key);if(!valid())return}catch(e){msg($('#dynMsg'),e?.message||'학생 QR 생성 실패');return}url.searchParams.set('hwtoken',data.token);if(shownUrl!==url.href){box.innerHTML='';try{new QRCode(box,{text:url.href,width:320,height:320,correctLevel:QRCode.CorrectLevel.L});shownUrl=url.href;}catch(e){msg($('#dynMsg'),'QR 생성 실패: '+(e?.message||e));return;}}$('#dynMsg').textContent='고정 QR · 종료 전까지 유효';$('#dynMsg').className='ok'}else {shownUrl='';$('#dynMsg').textContent='';box.innerHTML='<div class="muted">[과제 QR 시작]을 누르면 이곳에 큰 QR이 표시됩니다.</div>'}};
   $('#startDynQR').onclick=async()=>{const {error}=await sb.rpc('lg_start_homework_session',{p_semester_id:sem.id,p_slot:sl});if(error){msg($('#dynMsg'),error.message);return}await update();clearInterval(homeworkQrTimer);homeworkQrTimer=setInterval(update,3000)};
   $('#stopDynQR').onclick=async()=>{if(!confirm('과제 QR을 종료할까요? 종료 즉시 기존 QR은 사용할 수 없습니다.'))return;const {error}=await sb.rpc('lg_stop_homework_session',{p_semester_id:sem.id,p_slot:sl});clearInterval(homeworkQrTimer);homeworkQrTimer=null;if(error)msg($('#dynMsg'),error.message);else update()};
   await update();const {data}=await sb.rpc('lg_get_homework_qr',{p_semester_id:sem.id,p_slot:sl});if(data?.active)homeworkQrTimer=setInterval(update,3000);
