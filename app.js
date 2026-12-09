@@ -2045,7 +2045,7 @@ async function openGradeOriginalAnswer(row,sem,slot,courseName){
   const status=add('p','서버에서 제출 답안을 불러오는 중…');status.setAttribute('role','status');
   try{
     const [f,q]=await Promise.all([
-      sb.from('lg_final_submissions').select('answers,submitted_at').eq('semester_id',sem.id).eq('slot',slot).eq('student_id',row.student_id).eq('is_submitted',true).maybeSingle(),
+      sb.from('lg_final_submissions').select('answers,submitted_at,ai_score,teacher_score,ai_feedback').eq('semester_id',sem.id).eq('slot',slot).eq('student_id',row.student_id).eq('is_submitted',true).maybeSingle(),
       sb.from('lg_final_exam').select('questions').eq('semester_id',sem.id).eq('slot',slot).maybeSingle()
     ]);
     if(!alive())return;
@@ -2053,22 +2053,53 @@ async function openGradeOriginalAnswer(row,sem,slot,courseName){
     if(!f.data){status.textContent='최종 제출된 답안이 없습니다.';return}
     status.textContent='제출: '+fmtDT(f.data.submitted_at);
     const answers=f.data.answers&&typeof f.data.answers==='object'?f.data.answers:{};
+    const feedback=f.data.ai_feedback||{};
+    const applied=f.data.teacher_score??f.data.ai_score;
+    if(applied!=null){
+      const score=add('h3','기말 반영 점수: '+fmt(applied)+' / 30점');
+      score.style.cssText='color:#172033';
+      const legend=add('p','');
+      const exact=add('span','빨간색: 모범답안 일치 표현',legend);exact.style.color='#dc2626';
+      const semantic=add('span',' · 파란색: 핵심 의미 일치 표현',legend);semantic.style.color='#2563eb';
+    }
     const seen=new Set();
-    const section=(title,prompt,value,exists)=>{
+    const section=(title,prompt,value,exists,id,maxScore)=>{
       const card=add('section','');card.style.cssText='margin:14px 0;padding:16px;border:1px solid #dde2ea;border-radius:12px;background:#fff';
-      add('h3',title,card);
+      const result=feedback.questions?.[id];
+      add('h3',title+(result?.score!=null?' · '+fmt(result.score)+' / '+(maxScore??'-')+'점':''),card);
       if(prompt){const p=add('div',prompt,card);p.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-weight:600'}
       add('h4','학생 원본 답안',card);
       const raw=exists?(typeof value==='string'?value:JSON.stringify(value,null,2)):'(저장된 답안 없음)';
-      const pre=add('pre',raw,card);pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;min-height:24px;margin:0';
+      const pre=add('pre','',card);pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;min-height:24px;margin:0';
+      // Keep all original characters; use text nodes and prioritize exact matches.
+      const colors=new Uint8Array(raw.length);
+      for(const match of Array.isArray(result?.matches)?result.matches:[]){
+        if(typeof match?.text!=='string'||!match.text||!['exact','semantic'].includes(match.kind))continue;
+        const level=match.kind==='exact'?2:1;
+        for(let at=raw.indexOf(match.text);at>=0;at=raw.indexOf(match.text,at+match.text.length)){
+          for(let j=at;j<at+match.text.length;j++)colors[j]=Math.max(colors[j],level);
+        }
+      }
+      for(let i=0;i<raw.length;){
+        let j=i+1;while(j<raw.length&&colors[j]===colors[i])j++;
+        const value=raw.slice(i,j);
+        if(colors[i]){const span=add('span',value,pre);span.style.color=colors[i]===2?'#dc2626':'#2563eb'}
+        else pre.append(doc.createTextNode(value));
+        i=j;
+      }
+      if(result?.comment){add('h4','채점 근거',card);const detail=add('div',result.comment,card);detail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere'}
+      if(Array.isArray(result?.item_scores)&&result.item_scores.length){
+        const points=add('p','세부 항목별 점수: '+result.item_scores.map(item=>item.item+'. '+item.score+' / '+item.max_score).join(' · '),card);
+        points.style.cssText='font-size:14px;line-height:1.7;color:#475467';
+      }
     };
     const questions=Array.isArray(q.data?.questions)?q.data.questions:[];
     if(q.error||!questions.length)add('p','문제 목록을 확인하지 못했지만 저장된 원본 답안은 아래에 그대로 표시합니다.');
     questions.forEach((question,i)=>{
       const id=String(question.id);seen.add(id);
-      section('문제 '+(i+1),question.prompt,answers[id],Object.prototype.hasOwnProperty.call(answers,id));
+      section('문제 '+(i+1),question.prompt,answers[id],Object.prototype.hasOwnProperty.call(answers,id),id,question.max_score);
     });
-    Object.entries(answers).forEach(([id,value])=>{if(!seen.has(id))section('저장된 답안 · '+id,'',value,true)});
+    Object.entries(answers).forEach(([id,value])=>{if(!seen.has(id))section('저장된 답안 · '+id,'',value,true,id,null)});
     if(!questions.length&&!Object.keys(answers).length)add('p','저장된 답안 내용이 없습니다.');
   }catch(e){if(alive())status.textContent='답안 조회 오류: '+(e?.message||String(e))}
 }
