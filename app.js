@@ -808,8 +808,8 @@ $('#teacherLogoutBtn').onclick=async()=>{closeGradeOriginalAnswer();clearInterva
 async function openTeacherApp(){$('#teacherLogin').classList.add('hidden');$('#teacherApp').classList.remove('hidden');await loadSemesters();applyTeacherCourseTabs();renderTeacherTab(currentTeacherTab)}
 async function loadSemesters(){const {data,error}=await sb.from('c1_semesters').select('*').order('id',{ascending:false});if(error){alert(error.message);return}semesters=data||[];const active=semesters.find(x=>x.is_active);if(!teacherSemesterId||!semesters.some(x=>Number(x.id)===Number(teacherSemesterId)))teacherSemesterId=active?.id||semesters[0]?.id||null;$('#semesterSelect').innerHTML=semesters.map(s=>`<option value="${s.id}" ${Number(s.id)===Number(teacherSemesterId)?'selected':''}>${esc(s.name)}${s.is_active?' ★':''}</option>`).join('');updateSemesterBadge();await loadTeacherCourseNames()}
 function updateSemesterBadge(){const sem=selectedSemester();$('#semesterBadge').textContent=sem?(sem.is_active?'현재 학생용 활성 학기':'과거/비활성 학기'):''}
-$('#semesterSelect').onchange=async()=>{teacherSemesterId=Number($('#semesterSelect').value);updateSemesterBadge();await loadTeacherCourseNames();renderTeacherTab(currentTeacherTab)};
-$('#teacherCourseSelect').onchange=async()=>{teacherCourse=$('#teacherCourseSelect').value;clearInterval(homeworkQrTimer);homeworkQrTimer=null;await loadTeacherCourseNames();applyTeacherCourseTabs();if((isChinese(teacherCourse)&&(currentTeacherTab==='midterm'||currentTeacherTab==='pledge'))||(!isChinese(teacherCourse)&&currentTeacherTab==='quiz'))currentTeacherTab='semester';switchTeacherPane(currentTeacherTab);renderTeacherTab(currentTeacherTab)};
+$('#semesterSelect').onchange=async()=>{closeGradeOriginalAnswer();teacherSemesterId=Number($('#semesterSelect').value);updateSemesterBadge();await loadTeacherCourseNames();renderTeacherTab(currentTeacherTab)};
+$('#teacherCourseSelect').onchange=async()=>{closeGradeOriginalAnswer();teacherCourse=$('#teacherCourseSelect').value;clearInterval(homeworkQrTimer);homeworkQrTimer=null;await loadTeacherCourseNames();applyTeacherCourseTabs();if((isChinese(teacherCourse)&&(currentTeacherTab==='midterm'||currentTeacherTab==='pledge'))||(!isChinese(teacherCourse)&&currentTeacherTab==='quiz'))currentTeacherTab='semester';switchTeacherPane(currentTeacherTab);renderTeacherTab(currentTeacherTab)};
 async function loadTeacherCourseNames(){
   const sem=selectedSemester();if(!sem)return;
   courseNames.chinese1='중국어1';courseNames.chinese2='중국어2';courseNames.large1='대형1';courseNames.large2='대형2';
@@ -1817,7 +1817,7 @@ async function renderTeacherLargeFinal(){
   ]);
   const questions=(ex?.questions?.length?ex.questions:[{id:'q1',prompt:'',max_score:30,criteria:''}]),subMap=new Map((subs||[]).map(x=>[x.student_id,x]));
   const submittedRows=(subs||[]).filter(x=>x.is_submitted),submittedIds=new Set(submittedRows.map(x=>Number(x.student_id))),missing=(roster||[]).filter(st=>!submittedIds.has(Number(st.id))),submitted=submittedIds.size,total=(roster||[]).length;
-  pane.innerHTML=`<div class="card"><div class="row"><div><h3 class="section-title">${esc(courseLabel(teacherCourse))} 논술형 기말고사</h3><div class="muted">문제 수는 자유 · 전체 배점 합계는 30점</div></div><div class="toolbar"><b>${ex?.is_closed?'<span class="bad">제출 마감됨</span>':`제출 ${submitted}/${total}`}</b><button id="showEssayMissing">미제출자 보기</button>${ex?.is_closed?'':`<button id="closeEssayFinal" class="danger">기말고사 답안 제출 마감</button>`}</div></div><div id="essayMissing" style="margin-top:8px"></div><div class="notice" style="margin-top:10px"><b>${esc(courseLabel(key))} · ${esc(sem.name)} 학생 노트북·태블릿 전용 접속 주소</b><br><span id="essayEntryLink" style="word-break:break-all">전용 주소 확인 중…</span><br><button id="copyEssayEntry" type="button" disabled>접속 주소 복사</button> <span id="essayEntryMsg" aria-live="polite"></span><br>이러닝 공지방에 전용 주소 게시 → 학생 클릭 → 학번+이름 로그인 → 기말고사<br></div><label style="display:flex;align-items:center;gap:6px;margin-top:10px"><input id="essayOpen" type="checkbox" style="width:auto;min-height:auto" ${ex?.is_open?'checked':''} ${ex?.is_closed?'disabled':''}> 학생에게 공개</label><div class="q"><b>이전 학기 문제 불러오기</b><div class="row"><select id="essaySourceSemester" ${ex?.is_closed||ex?.is_open||subs?.length?'disabled':''}><option value="">학기 선택</option>${semesters.filter(x=>Number(x.id)!==Number(sem.id)).map(x=>`<option value="${Number(x.id)}">${esc(x.name)}</option>`).join('')}</select><button id="loadEssaySource" ${ex?.is_closed||ex?.is_open||subs?.length?'disabled':''}>문제 목록 불러오기</button></div><div id="essaySourceQuestions"></div><div class="muted">같은 과목의 문제·배점·채점 기준만 복사합니다. 공개 또는 답안 기록이 있는 시험은 불러올 수 없습니다.</div></div><div id="questionEditors" style="margin-top:12px"></div><div class="row"><button id="addEssayQ" ${ex?.is_closed?'disabled':''}>문제 추가</button><button id="saveEssayExam" class="primary" ${ex?.is_closed?'disabled':''}>문제·기준·공개 설정 저장</button></div><div id="essayTeacherMsg" class="muted" style="margin-top:8px"></div></div><div class="card"><div class="row"><div><h3 class="section-title">제출·채점 현황</h3><div class="muted">AI 점수는 제안점수이며 교수자가 최종 점수를 수정·확정할 수 있습니다.</div></div></div><div class="tablewrap"><table><thead><tr><th>학번</th><th>이름</th><th>제출</th><th>AI점수</th><th>교수자점수</th><th>반영점수</th><th>답안</th></tr></thead><tbody>${(roster||[]).map(s=>{const f=subMap.get(s.id);const applied=f?(f.teacher_score??f.ai_score??''):' ';return `<tr><td>${esc(s.student_no||'-')}</td><td>${esc(s.name)}</td><td>${f?.is_submitted?'✅':'-'}</td><td>${f?.ai_score??'-'}</td><td>${f?.teacher_score??'-'}</td><td><b>${applied===''?'-':applied}</b></td><td>${f?.is_submitted?`<button data-view-essay="${s.id}" class="smallbtn">보기·채점</button>`:'-'}</td></tr>`}).join('')}</tbody></table></div></div><div id="essayDetail"></div>`;
+  pane.innerHTML=`<div class="card"><div class="row"><div><h3 class="section-title">${esc(courseLabel(teacherCourse))} 논술형 기말고사</h3><div class="muted">문제 수는 자유 · 전체 배점 합계는 30점</div></div><div class="toolbar"><b>${ex?.is_closed?'<span class="bad">제출 마감됨</span>':`제출 ${submitted}/${total}`}</b><button id="showEssayMissing">미제출자 보기</button>${ex?.is_closed?'':`<button id="closeEssayFinal" class="danger">기말고사 답안 제출 마감</button>`}</div></div><div id="essayMissing" style="margin-top:8px"></div><div class="notice" style="margin-top:10px"><b>${esc(courseLabel(key))} · ${esc(sem.name)} 학생 노트북·태블릿 전용 접속 주소</b><br><span id="essayEntryLink" style="word-break:break-all">전용 주소 확인 중…</span><br><button id="copyEssayEntry" type="button" disabled>접속 주소 복사</button> <span id="essayEntryMsg" aria-live="polite"></span><br>이러닝 공지방에 전용 주소 게시 → 학생 클릭 → 학번+이름 로그인 → 기말고사<br></div><label style="display:flex;align-items:center;gap:6px;margin-top:10px"><input id="essayOpen" type="checkbox" style="width:auto;min-height:auto" ${ex?.is_open?'checked':''} ${ex?.is_closed?'disabled':''}> 학생에게 공개</label><div class="q"><b>이전 학기 문제 불러오기</b><div class="row"><select id="essaySourceSemester" ${ex?.is_closed||ex?.is_open||subs?.length?'disabled':''}><option value="">학기 선택</option>${semesters.filter(x=>Number(x.id)!==Number(sem.id)).map(x=>`<option value="${Number(x.id)}">${esc(x.name)}</option>`).join('')}</select><button id="loadEssaySource" ${ex?.is_closed||ex?.is_open||subs?.length?'disabled':''}>문제 목록 불러오기</button></div><div id="essaySourceQuestions"></div><div class="muted">같은 과목의 문제·배점·채점 기준만 복사합니다. 공개 또는 답안 기록이 있는 시험은 불러올 수 없습니다.</div></div><div id="questionEditors" style="margin-top:12px"></div><div class="row"><button id="addEssayQ" ${ex?.is_closed?'disabled':''}>문제 추가</button><button id="saveEssayExam" class="primary" ${ex?.is_closed?'disabled':''}>문제·기준·공개 설정 저장</button></div><div id="essayTeacherMsg" class="muted" style="margin-top:8px"></div></div><div class="card"><div class="row"><div><h3 class="section-title">제출·채점 현황</h3><div class="muted">AI 점수는 제안점수이며 교수자가 최종 점수를 수정·확정할 수 있습니다.</div></div></div><div class="tablewrap"><table><thead><tr><th>학번</th><th>이름</th><th>제출</th><th>AI점수</th><th>교수자점수</th><th>반영점수</th><th>답안</th></tr></thead><tbody>${(roster||[]).map(s=>{const f=subMap.get(s.id);const applied=f?(f.teacher_score??f.ai_score??''):' ';return `<tr><td>${esc(s.student_no||'-')}</td><td>${esc(s.name)}</td><td>${f?.is_submitted?'✅':'-'}</td><td>${f?.ai_score??'-'}</td><td>${f?.teacher_score??'-'}</td><td><b>${applied===''?'-':applied}</b></td><td>${f?.is_submitted?`<button data-view-essay="${s.id}" class="smallbtn">답안 열람</button> <button data-manual-essay="${s.id}" class="smallbtn">채점 도구</button>`:'-'}</td></tr>`}).join('')}</tbody></table></div></div><div id="essayDetail"></div>`;
   const entryBox=pane.querySelector('#essayEntryLink'),copyEntry=pane.querySelector('#copyEssayEntry'),entryMsg=pane.querySelector('#essayEntryMsg');
   makeSemesterStudentUrl(sem.id,key).then(url=>{
     if(!entryBox.isConnected||teacherCourse!==key||Number(selectedSemester()?.id)!==Number(sem.id))return;
@@ -1832,7 +1832,8 @@ async function renderTeacherLargeFinal(){
   $('#addEssayQ').onclick=()=>{syncEditors();editorQuestions.push({id:`q${Date.now()}`,prompt:'',max_score:0,criteria:''});drawEditors()};
   $('#loadEssaySource').onclick=async()=>{const source=pane.querySelector('#essaySourceSemester'),out=pane.querySelector('#essaySourceQuestions'),sid=Number(source.value);if(!sid||sid===Number(sem.id))return;out.textContent='불러오는 중…';const {data,error}=await sb.from('lg_final_exam').select('questions').eq('semester_id',sid).eq('slot',sl).maybeSingle();if(!out.isConnected||Number(source.value)!==sid)return;if(error){out.textContent=error.message;return}const qs=(data?.questions||[]).filter(q=>q.prompt);out.replaceChildren();if(!qs.length){out.textContent='저장된 문제가 없습니다.';return}qs.forEach((q,i)=>{const row=document.createElement('div'),btn=document.createElement('button');row.className='q';row.append(document.createTextNode((i+1)+'. '+q.prompt+' ('+q.max_score+'점) '));btn.textContent='이 문제 복사';btn.onclick=()=>{if(ex?.is_closed||ex?.is_open||subs?.length)return;syncEditors();const copy={id:'q'+Date.now()+'_'+i,prompt:q.prompt,max_score:Number(q.max_score),criteria:q.criteria||''};const empty=editorQuestions.findIndex(x=>!x.prompt.trim()&&!x.criteria.trim());if(empty>=0)editorQuestions[empty]=copy;else editorQuestions.push(copy);pane.querySelector('#essayOpen').checked=false;drawEditors();msg(pane.querySelector('#essayTeacherMsg'),'문제를 불러왔습니다. 배점을 확인한 후 저장하세요.',true);};row.append(btn);out.append(row);});};
   $('#saveEssayExam').onclick=async()=>{const qs=editorQuestions.map((q,i)=>({id:q.id||`q${i+1}`,prompt:$(`[data-prompt="${i}"]`).value.trim(),max_score:Number($(`[data-max="${i}"]`).value),criteria:$(`[data-criteria="${i}"]`).value.trim()}));if(qs.some(q=>!q.prompt)){msg($('#essayTeacherMsg'),'모든 문제 내용을 입력하세요.');return}const totalScore=qs.reduce((s,q)=>s+q.max_score,0);if(Math.abs(totalScore-30)>0.001){msg($('#essayTeacherMsg'),`배점 합계가 ${fmt(totalScore,1)}점입니다. 정확히 30점으로 맞춰주세요.`);return}const {error}=await sb.from('lg_final_exam').upsert({semester_id:sem.id,slot:sl,questions:qs,is_open:$('#essayOpen').checked,access_code:'',updated_at:new Date().toISOString()},{onConflict:'semester_id,slot'});if(error)msg($('#essayTeacherMsg'),error.message);else{msg($('#essayTeacherMsg'),'기말고사 문제와 채점 기준을 저장했습니다.',true);publishLive(sem.id,teacherCourse,'final');setTimeout(renderTeacherLargeFinal,500)}};
-  pane.querySelectorAll('[data-view-essay]').forEach(b=>b.onclick=()=>showEssayDetail(Number(b.dataset.viewEssay),roster,subMap,questions,sem.id,sl));
+  pane.querySelectorAll('[data-view-essay]').forEach(b=>b.onclick=()=>{const id=Number(b.dataset.viewEssay),st=(roster||[]).find(x=>Number(x.id)===id),f=subMap.get(id)||subMap.get(String(id));if(st&&f?.is_submitted)openGradeOriginalAnswer({student_id:st.id,student_no:st.student_no,name:st.name,final_submitted:true},sem,sl,courseLabel(key),renderTeacherLargeFinal)});
+  pane.querySelectorAll('[data-manual-essay]').forEach(b=>b.onclick=()=>showEssayDetail(Number(b.dataset.manualEssay),roster,subMap,questions,sem.id,sl));
 }
 // Display only the human-readable answer; never modify the stored answer or grading payload.
 function visibleEssayAnswer(raw){
@@ -2014,105 +2015,149 @@ async function renderChineseRoundDetails(box,sem,p,key,rows){
 
 function downloadChineseCsv(rows,name){const head=['학번','이름','듣기원점수','듣기만점','중간30','결석교시','지각','조퇴','출석20','과제완료','과제전체','과제20','기말원점수','기말만점','기말30','총점100'];const lines=[head.join(','),...rows.map(r=>[r.student_no||'',csvCell(r.name),r.quiz_got,r.quiz_max,fmt(r.midterm),r.absent_periods,r.late_periods,r.early_periods,fmt(r.attendance,3),r.homework_done,r.homework_total,fmt(r.homework_score),r.final_raw,r.final_max||20,fmt(r.final_score),fmt(r.total)].join(','))];saveCsv(lines,name)}
 
-// Read-only original final-exam viewer for the large-course gradebook.
+// Shared teacher-only essay viewer for the final exam and gradebook.
 var gradeAnswerPopup=null,gradeAnswerDialog=null;
 function closeGradeOriginalAnswer(){
   if(gradeAnswerPopup&&!gradeAnswerPopup.closed)gradeAnswerPopup.close();
   gradeAnswerPopup=null;
   if(gradeAnswerDialog){gradeAnswerDialog.close();gradeAnswerDialog.remove();gradeAnswerDialog=null}
 }
-async function openGradeOriginalAnswer(row,sem,slot,courseName){
+function gradeObject(value){
+  if(typeof value==='string'){try{value=JSON.parse(value)}catch(e){return {}}}
+  return value&&typeof value==='object'&&!Array.isArray(value)?value:{};
+}
+function gradeNumber(value){return value==null||value===''||!Number.isFinite(Number(value))?null:Number(value)}
+function gradeQuestionResult(feedback,id,index){
+  const qs=feedback.questions;
+  return gradeObject(Array.isArray(qs)?qs.find(x=>String(x?.id??x?.question_id)===id)||qs[index]:gradeObject(qs)[id]);
+}
+function gradeItemRows(question,result){
+  const criteria=String(question?.criteria||'');
+  const rubric=[...criteria.matchAll(/^\s*(?:\*\*)?(\d+)\.\s*([^\n]+?)\s*\((\d+(?:\.\d+)?)점\)\s*(?:\*\*)?\s*$/gm)].map(m=>({item:Number(m[1]),label:m[2].trim(),max:Number(m[3])}));
+  const stored=Array.isArray(result.item_scores)?result.item_scores:[];
+  const legacy=String(result.comment||'').match(/(\d+)\s*항목\s*순서별\s*점수\s*:\s*([0-9.,\s]+)(?=\.\s*[^0-9\s]|$)/);
+  let legacyScores=[];
+  if(legacy){const vals=legacy[2].replace(/\.\s*$/,'').split(',').map(x=>gradeNumber(x.trim()));if(vals.length===Number(legacy[1])&&vals.every(x=>x!==null)&&vals.length===rubric.length&&vals.every((x,i)=>x>=0&&x<=rubric[i].max)&&Math.abs(vals.reduce((a,b)=>a+b,0)-Number(result.score))<0.001)legacyScores=vals}
+  if(!rubric.length&&!stored.length)return [];
+  const keys=rubric.length?rubric:stored.map((x,i)=>({item:Number(x.item)||i+1,label:'항목 '+(Number(x.item)||i+1),max:gradeNumber(x.max_score)}));
+  return keys.map((r,i)=>{const entry=stored.find(x=>Number(x.item)===r.item);return {...r,score:gradeNumber(entry?.score)??legacyScores[i]??null,max:gradeNumber(entry?.max_score)??r.max,comment:entry?.comment||entry?.reason||''}});
+}
+function gradeAnswerSegments(raw,matches){
+  const colors=new Uint8Array(raw.length);
+  for(const match of Array.isArray(matches)?matches:[]){
+    if(typeof match?.text!=='string'||!match.text||!['exact','semantic'].includes(match.kind))continue;
+    const level=match.kind==='exact'?2:1;
+    const mark=(at,n)=>{for(let j=at;j<at+n;j++)colors[j]=Math.max(colors[j],level)};
+    let found=false;
+    for(let at=raw.indexOf(match.text);at>=0;at=raw.indexOf(match.text,at+match.text.length)){mark(at,match.text.length);found=true}
+    // The stored semantic quote can contain a spelling variant; only match an unambiguous known equivalent.
+    if(!found&&level===1){
+      const alt=match.text.replace(/기울여야/g,'기울어야');
+      if(alt!==match.text){const at=raw.indexOf(alt);if(at>=0&&raw.indexOf(alt,at+alt.length)<0)mark(at,alt.length)}
+    }
+  }
+  const parts=[];
+  for(let i=0;i<raw.length;){let j=i+1;while(j<raw.length&&colors[j]===colors[i])j++;parts.push({text:raw.slice(i,j),color:colors[i]===2?'#dc2626':colors[i]===1?'#2563eb':'#000000'});i=j}
+  return parts;
+}
+async function openGradeOriginalAnswer(row,sem,slot,courseName,refresh=renderTeacherLargeGrades){
   closeGradeOriginalAnswer();
   if(!['large1','large2'].includes(slot)||!row.final_submitted)return;
-  // Open synchronously during the click to avoid browser popup blocking.
   let popup=null;
-  try{popup=window.open('','_blank','popup,width=940,height=820,resizable=yes,scrollbars=yes')}catch(e){}
+  try{popup=window.open('','_blank','popup,width=980,height=850,resizable=yes,scrollbars=yes')}catch(e){}
   let doc,root,alive;
   if(popup){
-    gradeAnswerPopup=popup;
-    popup.opener=null;
-    doc=popup.document;
-    doc.title='기말고사 원본 답안지';
-    doc.documentElement.lang='ko';
-    doc.body.replaceChildren();
+    gradeAnswerPopup=popup;popup.opener=null;doc=popup.document;
+    doc.title='기말고사 답안 열람·채점 결과';doc.documentElement.lang='ko';doc.body.replaceChildren();
     root=doc.createElement('main');doc.body.append(root);
-    doc.body.style.cssText='margin:0;background:#f6f7fb;color:#172033;font:16px/1.65 system-ui,sans-serif';
-    root.style.cssText='max-width:880px;margin:auto;padding:20px';
+    doc.body.style.cssText='margin:0;background:#f6f7fb;color:#000;font:16px/1.65 system-ui,sans-serif';
+    root.style.cssText='max-width:920px;margin:auto;padding:20px';
     alive=()=>gradeAnswerPopup===popup&&!popup.closed;
   }else{
-    doc=document;
-    const dialog=doc.createElement('dialog');
-    gradeAnswerDialog=dialog;
-    dialog.style.cssText='width:min(900px,92vw);max-height:88vh;overflow:auto;border:1px solid #dde2ea;border-radius:14px;background:#fff;color:#172033;padding:20px';
+    doc=document;const dialog=doc.createElement('dialog');gradeAnswerDialog=dialog;
+    dialog.style.cssText='width:min(940px,92vw);max-height:88vh;overflow:auto;border:1px solid #dde2ea;border-radius:14px;background:#fff;color:#000;padding:20px';
     root=doc.createElement('div');dialog.append(root);doc.body.append(dialog);
-    dialog.addEventListener('close',()=>{if(gradeAnswerDialog===dialog)gradeAnswerDialog=null;dialog.remove()},{once:true});
-    dialog.showModal();
+    dialog.addEventListener('close',()=>{if(gradeAnswerDialog===dialog)gradeAnswerDialog=null;dialog.remove()},{once:true});dialog.showModal();
     alive=()=>gradeAnswerDialog===dialog&&dialog.open;
   }
-  const add=(tag,value,parent=root)=>{const el=doc.createElement(tag);el.textContent=String(value??'');parent.append(el);return el};
-  const close=add('button','닫기');close.type='button';close.style.cssText='float:right;padding:8px 16px;cursor:pointer';close.onclick=()=>closeGradeOriginalAnswer();
+  const add=(tag,value,parent=root)=>{const el=doc.createElement(tag);el.textContent=String(value??'');el.style.fontWeight='400';parent.append(el);return el};
+  const close=add('button','닫기');close.type='button';close.style.cssText='float:right;padding:8px 16px;cursor:pointer;font-weight:400';close.onclick=closeGradeOriginalAnswer;
   add('h2','기말고사 원본 답안지');
   add('p',sem.name+' · '+courseName+' · 학번 '+(row.student_no||'-')+' · '+row.name);
-  add('p','읽기 전용 · 답안 및 성적은 변경되지 않습니다.');
-  const status=add('p','서버에서 제출 답안을 불러오는 중…');status.setAttribute('role','status');
+  const status=add('p','서버에서 답안 및 채점 기록 확인 중…');status.setAttribute('role','status');
   try{
     const [f,q]=await Promise.all([
-      sb.from('lg_final_submissions').select('answers,submitted_at,ai_score,teacher_score,ai_feedback').eq('semester_id',sem.id).eq('slot',slot).eq('student_id',row.student_id).eq('is_submitted',true).maybeSingle(),
+      sb.from('lg_final_submissions').select('answers,submitted_at,ai_score,teacher_score,ai_feedback,graded_at').eq('semester_id',sem.id).eq('slot',slot).eq('student_id',row.student_id).eq('is_submitted',true).maybeSingle(),
       sb.from('lg_final_exam').select('questions').eq('semester_id',sem.id).eq('slot',slot).maybeSingle()
     ]);
     if(!alive())return;
-    if(f.error){status.textContent='답안을 불러오지 못했습니다: '+f.error.message;return}
+    if(f.error){status.textContent='답안 조회 실패: '+f.error.message;return}
     if(!f.data){status.textContent='최종 제출된 답안이 없습니다.';return}
-    status.textContent='제출: '+fmtDT(f.data.submitted_at);
-    const answers=f.data.answers&&typeof f.data.answers==='object'?f.data.answers:{};
-    const feedback=f.data.ai_feedback||{};
-    const applied=f.data.teacher_score??f.data.ai_score;
-    if(applied!=null){
-      const score=add('h3','기말 반영 점수: '+fmt(applied)+' / 30점');
-      score.style.cssText='color:#172033';
+    const answers=gradeObject(f.data.answers),feedback=gradeObject(f.data.ai_feedback);
+    const ai=gradeNumber(f.data.ai_score),teacher=gradeNumber(f.data.teacher_score);
+    const graded=ai!==null||teacher!==null;
+    status.textContent='제출: '+fmtDT(f.data.submitted_at)+(graded?' · 채점 완료':'');
+    const questions=Array.isArray(q.data?.questions)?q.data.questions:[];
+    if(graded){
       const legend=add('p','');
-      const exact=add('span','빨간색: 모범답안 일치 표현',legend);exact.style.color='#dc2626';
-      const semantic=add('span',' · 파란색: 핵심 의미 일치 표현',legend);semantic.style.color='#2563eb';
+      add('span','빨간색: 모범답안 일치',legend).style.color='#dc2626';
+      add('span',' · 파란색: 의미 일치',legend).style.color='#2563eb';
+      add('span',' · 검은색: 그 외 원문',legend).style.color='#000000';
     }
+    if(q.error||!questions.length)add('p','문제 목록을 확인하지 못했습니다. 저장된 답안은 그대로 표시합니다.');
     const seen=new Set();
-    const section=(title,prompt,value,exists,id,maxScore)=>{
-      const card=add('section','');card.style.cssText='margin:14px 0;padding:16px;border:1px solid #dde2ea;border-radius:12px;background:#fff';
-      const result=feedback.questions?.[id];
-      add('h3',title+(result?.score!=null?' · '+fmt(result.score)+' / '+(maxScore??'-')+'점':''),card);
-      if(prompt){const p=add('div',prompt,card);p.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-weight:600'}
+    const section=(question,index,id,value,exists)=>{
+      const result=graded?gradeQuestionResult(feedback,id,index):{};
+      const score=gradeNumber(result.score),max=gradeNumber(question?.max_score);
+      const card=add('section','');card.style.cssText='margin:14px 0;padding:16px;border:1px solid #dde2ea;border-radius:12px;background:#fff;color:#000;font-weight:400';
+      const title=question?'제'+(index+1)+'문제':'저장된 답안 · '+id;
+      add('h3',title+(graded?' · '+(score===null?'미기록':fmt(score))+' / '+(max===null?'미기록':fmt(max))+'점':'') ,card);
+      if(question?.prompt){const prompt=add('div',question.prompt,card);prompt.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-weight:400'}
       add('h4','학생 원본 답안',card);
       const raw=exists?(typeof value==='string'?visibleEssayAnswer(value):JSON.stringify(value,null,2)):'(저장된 답안 없음)';
-      const pre=add('pre','',card);pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;min-height:24px;margin:0';
-      // Keep all original characters; use text nodes and prioritize exact matches.
-      const colors=new Uint8Array(raw.length);
-      for(const match of Array.isArray(result?.matches)?result.matches:[]){
-        if(typeof match?.text!=='string'||!match.text||!['exact','semantic'].includes(match.kind))continue;
-        const level=match.kind==='exact'?2:1;
-        for(let at=raw.indexOf(match.text);at>=0;at=raw.indexOf(match.text,at+match.text.length)){
-          for(let j=at;j<at+match.text.length;j++)colors[j]=Math.max(colors[j],level);
-        }
+      const pre=add('pre','',card);pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-weight:400;color:#000;margin:0';
+      for(const part of gradeAnswerSegments(raw||'',graded?result.matches:[])){const span=add('span',part.text,pre);span.style.color=part.color;span.style.fontWeight='400'}
+      if(!graded)return;
+      const items=gradeItemRows(question,result);
+      if(items.length&&(items.some(x=>x.score!==null)||index===0)){
+        add('h4','세부 항목별 획득 점수 / 배점',card);
+        const table=add('table','',card);table.style.cssText='width:100%;min-width:0;border-collapse:collapse;font-size:14px;font-weight:400';
+        const header=add('tr','',table);['항목','획득 / 배점','감점'].forEach(x=>{const cell=add('td',x,header);cell.style.cssText='border-bottom:1px solid #ccc;padding:6px;text-align:left;font-weight:400'});
+        for(const item of items){const tr=add('tr','',table);const earned=item.score===null?'미기록':fmt(item.score),cap=item.max===null?'미기록':fmt(item.max);[item.item+'. '+item.label,earned+' / '+cap,item.score===null||item.max===null?'-':fmt(item.max-item.score)].forEach(x=>{const cell=add('td',x,tr);cell.style.cssText='border-bottom:1px solid #eee;padding:6px;text-align:left;font-weight:400'});if(item.comment){const tr2=add('tr','',table);const td=add('td',item.comment,tr2);td.colSpan=3}}
       }
-      for(let i=0;i<raw.length;){
-        let j=i+1;while(j<raw.length&&colors[j]===colors[i])j++;
-        const value=raw.slice(i,j);
-        if(colors[i]){const span=add('span',value,pre);span.style.color=colors[i]===2?'#dc2626':'#2563eb'}
-        else pre.append(doc.createTextNode(value));
-        i=j;
-      }
-      if(result?.comment){add('h4','채점 근거',card);const detail=add('div',result.comment,card);detail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere'}
-      if(Array.isArray(result?.item_scores)&&result.item_scores.length){
-        const points=add('p','세부 항목별 점수: '+result.item_scores.map(item=>item.item+'. '+item.score+' / '+item.max_score).join(' · '),card);
-        points.style.cssText='font-size:14px;line-height:1.7;color:#475467';
-      }
+      add('h4','채점 근거 및 감점 사유',card);
+      const comment=add('div',result.comment||result.reason||'저장된 문항별 채점 근거가 없습니다.',card);comment.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-weight:400';
+      if(score!==null&&max!==null)add('p','문항 감점: '+fmt(max-score)+'점',card);
     };
-    const questions=Array.isArray(q.data?.questions)?q.data.questions:[];
-    if(q.error||!questions.length)add('p','문제 목록을 확인하지 못했지만 저장된 원본 답안은 아래에 그대로 표시합니다.');
-    questions.forEach((question,i)=>{
-      const id=String(question.id);seen.add(id);
-      section('문제 '+(i+1),question.prompt,answers[id],Object.prototype.hasOwnProperty.call(answers,id),id,question.max_score);
-    });
-    Object.entries(answers).forEach(([id,value])=>{if(!seen.has(id))section('저장된 답안 · '+id,'',value,true,id,null)});
+    questions.forEach((question,i)=>{const id=String(question.id);seen.add(id);section(question,i,id,answers[id],Object.prototype.hasOwnProperty.call(answers,id))});
+    Object.entries(answers).forEach(([id,value])=>{if(!seen.has(id))section(null,-1,id,value,true)});
     if(!questions.length&&!Object.keys(answers).length)add('p','저장된 답안 내용이 없습니다.');
+    if(!graded)return;
+    const footer=add('section','');footer.style.cssText='margin:14px 0;padding:16px;border:1px solid #dde2ea;border-radius:12px;background:#fff;font-weight:400';
+    add('h3','총점 및 교수자 점수 정정',footer);
+    add('p','AI 채점 총점: '+(ai===null?'미채점':fmt(ai)+' / 30점'),footer);
+    const applied=add('p','기말 반영 점수: '+fmt(teacher??ai)+' / 30점',footer);
+    const label=add('label','교수자 최종 점수 (0~30점)',footer);
+    const input=add('input','',label);input.type='number';input.min='0';input.max='30';input.step='0.25';input.value=String(teacher??ai??'');input.style.cssText='display:block;width:100%;max-width:220px;min-height:40px;margin:6px 0 10px;font-weight:400';
+    const save=add('button','점수 정정 저장',footer);save.type='button';save.style.cssText='padding:9px 14px;cursor:pointer;font-weight:400';
+    const notice=add('p','',footer);notice.setAttribute('role','status');
+    let savedTeacher=teacher;
+    save.onclick=async()=>{
+      const score=gradeNumber(input.value);
+      if(score===null||score<0||score>30||Math.abs(score*4-Math.round(score*4))>1e-7){notice.textContent='0~30점 사이의 0.25점 단위 점수를 입력하세요.';return}
+      if(score===(savedTeacher??ai)){notice.textContent='현재 반영 점수와 같습니다. 변경하지 않았습니다.';return}
+      if(!window.confirm(row.name+' 학생의 교수자 최종 점수를 '+fmt(score)+'점으로 정정하시겠습니까?'))return;
+      save.disabled=true;
+      try{
+        let req=sb.from('lg_final_submissions').update({teacher_score:score,graded_at:new Date().toISOString()}).eq('semester_id',sem.id).eq('slot',slot).eq('student_id',row.student_id).eq('is_submitted',true);
+        req=savedTeacher===null?req.is('teacher_score',null):req.eq('teacher_score',savedTeacher);
+        const {data,error}=await req.select('teacher_score,ai_score').maybeSingle();
+        if(error||!data||gradeNumber(data.teacher_score)!==score)throw Error(error?.message||'저장 확인 실패 또는 다른 곳에서 점수가 변경됐습니다. 답안 창을 다시 열어 확인하세요.');
+        savedTeacher=score;if(alive()){applied.textContent='기말 반영 점수: '+fmt(score)+' / 30점';notice.textContent='교수자 점수 저장 확인 완료.'}
+        if(Number(selectedSemester()?.id)===Number(sem.id)&&course(teacherCourse).slot===slot&&['grades','final'].includes(currentTeacherTab))renderTeacherTab(currentTeacherTab);
+      }catch(e){if(alive())notice.textContent='점수 저장 실패: '+(e?.message||String(e))}
+      finally{if(alive())save.disabled=false}
+    };
   }catch(e){if(alive())status.textContent='답안 조회 오류: '+(e?.message||String(e))}
 }
 
