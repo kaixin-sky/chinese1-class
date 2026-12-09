@@ -1296,8 +1296,31 @@ function buildExcusePreview(rows,roster,defaultWeek,defaultPeriods,week1Date='')
   return {items:out,unmatched};
 }
 
+function startTeacherAttendanceMonitor(pane,sem,key,w){
+  const host=pane.querySelector('[data-att-live]');if(!host)return;
+  const valid=()=>host.isConnected&&teacherCourse===key&&Number(selectedSemester()?.id)===Number(sem.id)&&Number(pane.querySelector('#taWeek')?.value)===w&&!pane.classList.contains('hidden')&&host.getClientRects().length>0;
+  const small=isChinese(key),prefix=small?cPrefix(key):'lg',slot=course(key).slot;
+  const scoped=(table,fields)=>{let q=sb.from(table).select(fields).eq('semester_id',sem.id);if(!small)q=q.eq('slot',slot);return q};
+  async function tick(){
+    if(!valid())return;
+    try{
+      const [students,records,controls]=await Promise.all([scoped(prefix+'_students','id,name,student_no').order('student_no'),scoped(prefix+'_attendance_records','student_id,period,start_ok,end_ok,excused').eq('week',w),sb.from('attendance_period_controls').select('period,start_state,end_state').eq('semester_id',sem.id).eq('course_key',slot).eq('week',w)]);
+      if(!valid())return;
+      if(students.error||records.error||controls.error)throw Error('현황 조회 실패');
+      const roster=students.data||[],by=new Map((records.data||[]).map(r=>[r.student_id+'-'+r.period,r]));
+      const open=(controls.data||[]).flatMap(c=>['start','end'].filter(k=>c[k+'_state']==='open').map(k=>[c.period,k]));
+      host.innerHTML='<b>실시간 출석 인증 현황</b><div class="muted">현재 수강 명단 기준 · 2초 간격 갱신 · '+new Date().toLocaleTimeString('ko-KR')+'</div>'+(!open.length?'<div class="muted">출석 입력을 열면 현황이 표시됩니다.</div>':open.map(([period,kind])=>{
+        let done=0,excused=0;const missing=[];
+        for(const st of roster){const r=by.get(st.id+'-'+period);if(r?.excused)excused++;else if(r?.[kind+'_ok'])done++;else missing.push(st)}
+        return '<div class="q"><b>'+period+'교시 '+(kind==='start'?'시작':'종료')+'</b><div>전체 '+roster.length+'명 · 공결 '+excused+'명 · <b style="color:#15803d">인증 완료 '+done+'명</b> · <b style="color:#dc2626">미인증 '+missing.length+'명</b></div><div style="color:#dc2626;overflow-wrap:anywhere">'+(missing.length?missing.map(st=>esc(st.name)+' ('+esc(st.student_no||'-')+')').join(', '):'미인증 학생 없음')+'</div></div>';
+      }).join(''));
+    }catch(e){if(valid())host.innerHTML='<div class="bad">실시간 현황 조회 실패 · 다시 조회합니다.</div>'}
+    if(valid())setTimeout(tick,2000);
+  }
+  tick();
+}
 async function renderTeacherAttendance(){
-  const pane=$('#tattendance'),sem=selectedSemester();
+  const pane=$('#tattendance'),sem=selectedSemester(),monitorKey=teacherCourse;
   pane.innerHTML=`<div class="card"><h3 class="section-title">${esc(courseLabel(teacherCourse))} 출석 설정</h3><label style="max-width:220px;display:block">주차<select id="taWeek">${weekOpts()}</select></label><div id="taBody" style="margin-top:10px"></div></div>`;
 
   const load=async()=>{
@@ -1391,6 +1414,7 @@ async function renderTeacherAttendance(){
           </div>`;
         }).join('')}
       </div>
+      ${Number(sem.id)>2&&!auto&&!week?.finalized?\x60<div class="card" data-att-live aria-live="polite">실시간 현황 조회 중…</div>\x60:\x27\x27}
       <div class="row"><button id="saveWords" class="primary" ${auto||week?.finalized?'disabled':''}>${auto?`${w}주차 단어 입력 불필요`:'6개 단어 저장'}</button><button id="finalizeWeek" class="${week?.finalized?'danger':''}" ${auto?'disabled':''}>${auto?`${w}주차 자동 출석 고정`:(week?.finalized?'주차 확정 해제':'이 주차 출석 확정')}</button></div>
       <div id="taMsg" class="muted" style="margin-top:8px"></div>
       <div class="q"><b>${w}주차 상태: ${auto?'자동 출석 확정':(week?.finalized?'확정됨':'아직 미확정')}</b>${anyGateOpen?' · <span style="color:#15803d">출석 입력 진행 중</span>':''}</div>
@@ -1402,6 +1426,7 @@ async function renderTeacherAttendance(){
       <div id="auditPanel" class="card hidden" style="margin-top:12px;background:#fafbff"></div>`;
 
     if(auto)return;
+    if(Number(sem.id)>2&&!week?.finalized)startTeacherAttendanceMonitor(pane,sem,monitorKey,w);
 
     $('#saveWords').onclick=async()=>{
       if(anyGateOpen){msg($('#taMsg'),'출석 입력이 진행 중입니다. 시작·종료 출석을 모두 마감한 뒤 단어를 수정하세요.');return}
