@@ -736,21 +736,24 @@ async function claimRoundHomework(quizId,qr){
   }catch(e){if(studentToken===token)msg($('#hwmsg'),e?.message||'서버 연결 오류입니다. QR을 다시 촬영하세요.')}
   finally{activeWriteOperations.delete(op)}
 }
+let pledgeReadSeq=0;
 async function renderStudentPledge(){
-  const pane=$('#pledgePane');if(!pane||!studentToken)return;
+  const pane=$('#pledgePane');if(!pane||!studentToken)return;const token=studentToken,seq=++pledgeReadSeq;
   if(isChinese(student.course)){pane.innerHTML='';return}
   pane.innerHTML='<div class="card">각서 확인 중…</div>';
-  const {data,error}=await sb.rpc('lg_get_pledge',{p_token:studentToken});
+  const {data,error}=await sb.rpc('lg_get_pledge',{p_token:token});
+  if(seq!==pledgeReadSeq||studentToken!==token)return;
   if(error){pane.innerHTML=`<div class="card bad">${esc(error.message)}</div>`;return}
   if(!data?.ok){pane.innerHTML=`<div class="card bad">${esc(data?.message||'각서를 불러오지 못했습니다.')}</div>`;return}
   if(!data.available){pane.innerHTML='<div class="card"><h3 class="section-title">각서</h3><div class="muted">현재 학생에게 공개된 각서가 없습니다.</div></div>';return}
   if(data.signed){pane.innerHTML=`<div class="card"><h3 class="section-title">각서</h3><div class="pledgebox">${esc(data.content)}</div><div class="ok" style="margin-top:12px">서명 및 확인 완료</div><div class="muted">버전 ${data.version} · 확인시각 ${new Date(data.confirmed_at).toLocaleString()}</div></div>`;return}
   pane.innerHTML=`<div class="card"><h3 class="section-title">각서</h3><div class="muted">내용을 읽은 뒤 아래에 손가락으로 직접 서명하고 확인 버튼을 누르세요. · 버전 ${data.version}</div><div class="pledgebox" style="margin-top:12px">${esc(data.content)}</div><label class="q" style="display:flex;gap:8px;align-items:flex-start"><input id="pledgeAgree" type="checkbox" style="width:auto;min-height:auto;margin-top:3px"> <span>위 내용을 모두 읽고 확인하였으며 이에 동의합니다.</span></label><div class="signature-wrap"><div class="muted" style="margin-bottom:6px">서명</div><canvas id="signaturePad" class="signature-pad" width="900" height="260"></canvas><div class="row" style="margin-top:8px"><button id="clearSignature">서명 지우기</button><button id="submitPledge" class="primary">서명 및 확인</button></div></div><div id="pledgeMsg" class="muted" style="margin-top:8px"></div></div>`;
-  const canvas=$('#signaturePad'),ctx=canvas.getContext('2d');ctx.lineWidth=3;ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#172033';let drawing=false,dirty=false,last=null;
+  const canvas=$('#signaturePad'),ctx=canvas.getContext('2d');canvas.style.touchAction='none';canvas.style.userSelect='none';ctx.lineWidth=4;ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#172033';let drawing=false,dirty=false,last=null,activePointer=null;
   const point=e=>{const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*canvas.width/r.width,y:(e.clientY-r.top)*canvas.height/r.height}};
-  canvas.onpointerdown=e=>{e.preventDefault();drawing=true;dirty=true;last=point(e);try{canvas.setPointerCapture(e.pointerId)}catch{}};
-  canvas.onpointermove=e=>{if(!drawing)return;e.preventDefault();const q=point(e);ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(q.x,q.y);ctx.stroke();last=q};
-  const stop=e=>{drawing=false;last=null;try{canvas.releasePointerCapture(e.pointerId)}catch{}};canvas.onpointerup=stop;canvas.onpointercancel=stop;canvas.onpointerleave=e=>{if(drawing)stop(e)};
+  const down=e=>{if(activePointer!==null||e.button>0)return;e.preventDefault();activePointer=e.pointerId;drawing=true;dirty=true;last=point(e);ctx.beginPath();ctx.arc(last.x,last.y,2,0,Math.PI*2);ctx.fillStyle='#172033';ctx.fill();try{canvas.setPointerCapture(e.pointerId)}catch{}};
+  const move=e=>{if(!drawing||e.pointerId!==activePointer)return;e.preventDefault();const q=point(e);ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(q.x,q.y);ctx.stroke();last=q};
+  const stop=e=>{if(e.pointerId!==activePointer)return;drawing=false;last=null;activePointer=null;try{canvas.releasePointerCapture(e.pointerId)}catch{}};
+  if(window.PointerEvent){canvas.addEventListener('pointerdown',down,{passive:false});canvas.addEventListener('pointermove',move,{passive:false});canvas.addEventListener('pointerup',stop);canvas.addEventListener('pointercancel',stop);canvas.addEventListener('lostpointercapture',stop)}else{const touch=(e,t)=>({clientX:t.clientX,clientY:t.clientY,pointerId:t.identifier,button:0,preventDefault:()=>e.preventDefault()});canvas.addEventListener('touchstart',e=>{if(e.changedTouches.length)down(touch(e,e.changedTouches[0]))},{passive:false});canvas.addEventListener('touchmove',e=>{for(const t of e.changedTouches)move(touch(e,t))},{passive:false});for(const name of ['touchend','touchcancel'])canvas.addEventListener(name,e=>{for(const t of e.changedTouches)stop(touch(e,t))});const mouse=e=>({clientX:e.clientX,clientY:e.clientY,pointerId:-1,button:e.button,preventDefault:()=>e.preventDefault()});canvas.onmousedown=e=>down(mouse(e));canvas.onmousemove=e=>move(mouse(e));canvas.onmouseup=canvas.onmouseleave=e=>stop(mouse(e))}
   $('#clearSignature').onclick=()=>{ctx.clearRect(0,0,canvas.width,canvas.height);dirty=false;clearMsg($('#pledgeMsg'))};
   $('#submitPledge').onclick=async()=>{if(!$('#pledgeAgree').checked){msg($('#pledgeMsg'),'각서 확인란에 체크하세요.');return}if(!dirty){msg($('#pledgeMsg'),'서명란에 직접 서명하세요.');return}const sig=canvas.toDataURL('image/png');const {data:r,error:e}=await sb.rpc('lg_sign_pledge',{p_token:studentToken,p_version:Number(data.version),p_signature_data:sig});if(e||!r?.ok){msg($('#pledgeMsg'),r?.message||e?.message||'서명 저장 실패');return}msg($('#pledgeMsg'),'서명 및 확인이 완료되었습니다.',true);setTimeout(renderStudentPledge,500)};
 }
