@@ -239,16 +239,23 @@ window.addEventListener('online',()=>resumeLive());
 
 // ---------------- 학생 ----------------
 function studentStoreKey(key){return studentQrContext?`class_student_qr_v1_${studentQrContext.semester_id}_${key}`:`class_student_v4_${key}`}
-function saveStudentSession(){if(student&&studentToken)localStorage.setItem(studentStoreKey(student.course),JSON.stringify({student,token:studentToken}))}
-function clearStudentSession(key=student?.course||selectedStudentCourse){stopLive();localStorage.removeItem(studentStoreKey(key));if(key==='chinese1')localStorage.removeItem('c1_student_v2');student=null;studentToken=null}
+function saveStudentSession(){if(!student||!studentToken)return;try{const value=JSON.stringify({student,token:studentToken});localStorage.setItem(`class_student_qr_v1_${student.semester_id}_${student.course}`,value);localStorage.setItem(`class_student_v4_${student.course}`,value)}catch{}}
+function clearStudentSession(key=student?.course||selectedStudentCourse){stopLive();try{const sem=student?.semester_id||studentQrContext?.semester_id;localStorage.removeItem(studentStoreKey(key));localStorage.removeItem(`class_student_v4_${key}`);if(sem)localStorage.removeItem(`class_student_qr_v1_${sem}_${key}`);if(key==='chinese1')localStorage.removeItem('c1_student_v2')}catch{}student=null;studentToken=null}
 async function restoreStudent(key){
   if(!sb||!COURSES[key])return;
-  let x=null;try{x=JSON.parse(localStorage.getItem(studentStoreKey(key))||'null')}catch{}
-  if(!x&&!studentQrContext&&key==='chinese1'){try{x=JSON.parse(localStorage.getItem('c1_student_v2')||'null')}catch{}}
-  if(!x?.token)return;
+  const keys=[...new Set([studentStoreKey(key),`class_student_v4_${key}`,...(key==='chinese1'?['c1_student_v2']:[])])];
   const rpc=isChinese(key)?`${cPrefix(key)}_student_me`:'lg_student_me';
-  const {data,error}=await sb.rpc(rpc,{p_token:x.token});
-  if(!error&&data?.ok&&(!studentQrContext||(Number(data.semester_id)===Number(studentQrContext.semester_id)&&key===studentQrContext.course_key))){student={id:data.id,login_no:data.login_no,student_no:data.student_no,name:data.name,semester_id:data.semester_id,semester_name:data.semester_name,course:key,course_name:data.course_name||courseLabel(key)};studentToken=x.token;saveStudentSession();openStudentApp()}else clearStudentSession(key);
+  for(const storageKey of keys){
+    let x=null;try{x=JSON.parse(localStorage.getItem(storageKey)||'null')}catch{}
+    if(!x?.token)continue;
+    if(studentQrContext&&x.student?.semester_id!=null&&Number(x.student.semester_id)!==Number(studentQrContext.semester_id))continue;
+    const {data,error}=await sb.rpc(rpc,{p_token:x.token});
+    if(error)continue;
+    if(!data?.ok){try{localStorage.removeItem(storageKey)}catch{}continue}
+    if(!isChinese(key)&&data.slot!==course(key).slot)continue;
+    if(studentQrContext&&(Number(data.semester_id)!==Number(studentQrContext.semester_id)||key!==studentQrContext.course_key))continue;
+    student={id:data.id,login_no:data.login_no,student_no:data.student_no,name:data.name,semester_id:data.semester_id,semester_name:data.semester_name,course:key,course_name:data.course_name||courseLabel(key)};studentToken=x.token;saveStudentSession();openStudentApp();return;
+  }
 }
 function switchStudentTab(tab){$$('#stabs button').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));$$('.spane').forEach(x=>x.classList.add('hidden'));const p=$('#'+tab+'Pane');if(p)p.classList.remove('hidden');if(tab==='scores')renderStudentScores();if(tab==='pledge')renderStudentPledge();if(tab==='homework'){if(isChinese(student?.course)&&$('#myRoundHomework'))renderMyRoundHomework();else if($('#myLargeHomework'))refreshLargeHomework();}refreshLive();}
 async function renderStudentGroup(){
