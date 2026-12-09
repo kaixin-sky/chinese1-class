@@ -1414,7 +1414,7 @@ async function renderTeacherAttendance(){
           </div>`;
         }).join('')}
       </div>
-      ${Number(sem.id)>2&&!auto&&!week?.finalized?\x60<div class="card" data-att-live aria-live="polite">실시간 현황 조회 중…</div>\x60:\x27\x27}
+      ${Number(sem.id)>2&&!auto&&!week?.finalized?`<div class="card" data-att-live aria-live="polite">실시간 현황 조회 중…</div>`:''}
       <div class="row"><button id="saveWords" class="primary" ${auto||week?.finalized?'disabled':''}>${auto?`${w}주차 단어 입력 불필요`:'6개 단어 저장'}</button><button id="finalizeWeek" class="${week?.finalized?'danger':''}" ${auto?'disabled':''}>${auto?`${w}주차 자동 출석 고정`:(week?.finalized?'주차 확정 해제':'이 주차 출석 확정')}</button></div>
       <div id="taMsg" class="muted" style="margin-top:8px"></div>
       <div class="q"><b>${w}주차 상태: ${auto?'자동 출석 확정':(week?.finalized?'확정됨':'아직 미확정')}</b>${anyGateOpen?' · <span style="color:#15803d">출석 입력 진행 중</span>':''}</div>
