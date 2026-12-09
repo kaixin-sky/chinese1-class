@@ -250,7 +250,7 @@ async function restoreStudent(key){
   const {data,error}=await sb.rpc(rpc,{p_token:x.token});
   if(!error&&data?.ok&&(!studentQrContext||(Number(data.semester_id)===Number(studentQrContext.semester_id)&&key===studentQrContext.course_key))){student={id:data.id,login_no:data.login_no,student_no:data.student_no,name:data.name,semester_id:data.semester_id,semester_name:data.semester_name,course:key,course_name:data.course_name||courseLabel(key)};studentToken=x.token;saveStudentSession();openStudentApp()}else clearStudentSession(key);
 }
-function switchStudentTab(tab){$$('#stabs button').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));$$('.spane').forEach(x=>x.classList.add('hidden'));const p=$('#'+tab+'Pane');if(p)p.classList.remove('hidden');if(tab==='scores')renderStudentScores();if(tab==='pledge')renderStudentPledge();if(tab==='homework'&&isChinese(student?.course)&&$('#myRoundHomework'))renderMyRoundHomework();refreshLive();}
+function switchStudentTab(tab){$$('#stabs button').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));$$('.spane').forEach(x=>x.classList.add('hidden'));const p=$('#'+tab+'Pane');if(p)p.classList.remove('hidden');if(tab==='scores')renderStudentScores();if(tab==='pledge')renderStudentPledge();if(tab==='homework'){if(isChinese(student?.course)&&$('#myRoundHomework'))renderMyRoundHomework();else if($('#myLargeHomework'))refreshLargeHomework();}refreshLive();}
 async function renderStudentGroup(){
   const box=$('#studentGroupCard');if(!box)return;
   if(!studentToken||isChinese(student.course)){box.classList.add('hidden');box.innerHTML='';return}
@@ -698,6 +698,9 @@ async function submitLargeEssay(){
 }
 
 let homeworkReadSeq=0;
+function homeworkStatusTile(label,done,status,detail=''){return '<div role="status" style="background:'+(done?'#15803d':'#dc2626')+';color:#fff;border-radius:10px;padding:12px 8px;text-align:center;overflow-wrap:anywhere"><b>'+esc(label)+'</b><div style="margin-top:4px">'+esc(status)+'</div>'+(detail?'<div style="font-size:12px;margin-top:4px">'+esc(detail)+'</div>':'')+'</div>'}
+let largeHomeworkReadSeq=0;
+async function refreshLargeHomework(){const box=$('#myLargeHomework'),token=studentToken,key=student?.course,seq=++largeHomeworkReadSeq;if(!box||!token||isChinese(key))return false;try{const {data,error}=await sb.rpc('lg_get_student_summary',{p_token:token});if(seq!==largeHomeworkReadSeq||studentToken!==token||student?.course!==key||$('#myLargeHomework')!==box)return false;if(error||!data?.ok){box.innerHTML='<div class="bad">서버 제출 상태 확인 실패 · 현황 확인을 다시 누르세요.</div>';return false}box.innerHTML=homeworkStatusTile('기말 과제',!!data.homework_done,data.homework_done?'과제 제출 완료':'과제 미제출',data.homework_done?'서버 저장 확인 · '+fmt(data.homework_score,0)+' / 20점':'실물 과제 검사 후 QR 촬영');return !!data.homework_done}catch(e){if(seq===largeHomeworkReadSeq&&$('#myLargeHomework')===box)box.textContent='서버 상태 확인 실패 · 다시 확인하세요.';return false}}
 async function renderMyRoundHomework(){
   const box=$('#myRoundHomework');if(!box||!studentToken||!isChinese(student?.course))return;
   const token=studentToken,key=student.course,request=++homeworkReadSeq;
@@ -707,7 +710,7 @@ async function renderMyRoundHomework(){
     if(error||!data?.ok){box.innerHTML='<div class="bad">'+esc(error?.message||data?.message||'과제 현황 확인 실패')+'</div>';return}
     const rows=data.rows||[],done=rows.filter(r=>r.recognition_source).length;
     box.innerHTML=`<div class="q"><b>제출 완료 ${done}/${rows.length}회 · 현재 과제 점수 ${rows.length?fmt(done/rows.length*20):'0'} / 20</b><div class="muted">마감된 성적 반영 듣기평가 기준 · 검사 기회가 남아 있으면 잠정 점수</div></div>`+
-      (rows.length?`<div class="tablewrap"><table><thead><tr><th>듣기평가</th><th>점수</th><th>과제물 제출</th></tr></thead><tbody>${rows.map(r=>`<tr><td>제${r.round}차</td><td>${r.score==null?'미응시':esc(r.score)+'/'+esc(r.total)+'점'}</td><td><b style="color:${r.recognition_source?'#16a34a':'#dc2626'}">${r.recognition_source==='perfect'?'자동 제출 완료':r.recognition_source==='qr'?'QR 제출 완료':r.recognition_source==='legacy'?'기존 제출 인정':'QR 확인 필요'}</b></td></tr>`).join('')}</tbody></table></div>`:'<div class="muted">마감된 듣기평가가 없습니다.</div>');
+      (rows.length?`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px;margin-top:10px">${rows.map(r=>homeworkStatusTile('제'+r.round+'차',!!r.recognition_source,r.recognition_source==='perfect'?'자동 제출 완료':r.recognition_source==='qr'?'QR 제출 완료':r.recognition_source==='legacy'?'기존 제출 인정':'미제출 · QR 필요',r.score==null?'미응시':r.score+'/'+r.total+'점')).join('')}</div>`:'<div class="muted">마감된 듣기평가가 없습니다.</div>');return true;
   }catch(e){if(request===homeworkReadSeq&&$('#myRoundHomework')===box)box.textContent='과제 현황 확인 중 오류가 발생했습니다. 다시 확인해주세요.'}
 }
 async function renderStudentHomework(){
@@ -717,7 +720,7 @@ async function renderStudentHomework(){
     $('#refreshRoundHw').onclick=renderMyRoundHomework;
     await renderMyRoundHomework();
   }else{
-    const {data}=await sb.rpc('lg_get_student_summary',{p_token:studentToken});$('#homeworkPane').innerHTML=`<div class="card"><h3 class="section-title">기말 과제 제출 확인</h3>${data?.homework_done?'<div class="ok">과제 제출 확인 완료 · 20/20</div>':'<div class="muted">기말고사 당일 실물 과제를 교수님께 제출한 뒤, 교수님 휴대폰의 동적 QR을 바로 촬영하세요.</div>'}<div id="hwmsg" class="muted" style="margin-top:8px"></div></div>`;
+    $('#homeworkPane').innerHTML='<div class="card"><div class="row"><h3 class="section-title">기말 과제 제출 확인</h3><button id="refreshLargeHw">현황 확인</button></div><div id="myLargeHomework">서버 제출 상태 확인 중…</div><div id="hwmsg" class="muted" style="margin-top:8px"></div></div>';$('#refreshLargeHw').onclick=refreshLargeHomework;await refreshLargeHomework();
   }
 }
 async function claimRoundHomework(quizId,qr){
@@ -758,7 +761,7 @@ async function processPendingLinks(){
     if(Number.isSafeInteger(qid)&&qid>0&&qr){switchStudentTab('homework');await renderStudentHomework();await claimRoundHomework(qid,qr);cleanQuery(['hwround','roundqr']);}
     else if(u.searchParams.has('homework_week')){switchStudentTab('homework');await renderStudentHomework();msg($('#hwmsg'),'기존 주차별 QR은 종료되었습니다. 교수자의 차수별 QR을 촬영하세요.');cleanQuery(['homework_week','code']);}
   }
-  else {const tok=u.searchParams.get('hwtoken');if(tok){switchStudentTab('homework');await renderStudentHomework();const {data,error}=await sb.rpc('lg_claim_homework',{p_token:studentToken,p_qr_token:tok});if(error||!data?.ok)msg($('#hwmsg'),data?.message||error?.message||'QR 인증 실패');else{msg($('#hwmsg'),data.already?'이미 과제 제출 확인이 되어 있습니다.':'과제 제출 확인이 완료되었습니다.',true);renderStudentScores()}cleanQuery(['hwtoken']);}}
+  else {const tok=u.searchParams.get('hwtoken');if(tok){switchStudentTab('homework');await renderStudentHomework();const {data,error}=await sb.rpc('lg_claim_homework',{p_token:studentToken,p_qr_token:tok});if(error||!data?.ok)msg($('#hwmsg'),data?.message||error?.message||'QR 인증 실패');else{const confirmed=await refreshLargeHomework();msg($('#hwmsg'),confirmed?'과제 제출 완료 · 서버 저장 확인':'QR 인증 응답 수신 · 현황 확인을 다시 누르세요.',confirmed);renderStudentScores()}cleanQuery(['hwtoken']);}}
 }
 function cleanQuery(keys){const u=new URL(location.href);keys.forEach(k=>u.searchParams.delete(k));history.replaceState({},'',u.pathname+(u.search?u.search:''));}
 
