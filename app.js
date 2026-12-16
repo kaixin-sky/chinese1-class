@@ -778,10 +778,10 @@ async function processPendingLinks(){
   const u=new URL(location.href);
   if(isChinese(student.course)){
     const qid=Number(u.searchParams.get('hwround')),qr=u.searchParams.get('roundqr');
-    if(Number.isSafeInteger(qid)&&qid>0&&qr){switchStudentTab('homework');await renderStudentHomework();await claimRoundHomework(qid,qr);cleanQuery(['hwround','roundqr']);}
+    if(Number.isSafeInteger(qid)&&qid>0&&qr){switchStudentTab('homework');void renderStudentHomework();await claimRoundHomework(qid,qr);cleanQuery(['hwround','roundqr']);}
     else if(u.searchParams.has('homework_week')){switchStudentTab('homework');await renderStudentHomework();msg($('#hwmsg'),'기존 주차별 QR은 종료되었습니다. 교수자의 차수별 QR을 촬영하세요.');cleanQuery(['homework_week','code']);}
   }
-  else {const tok=u.searchParams.get('hwtoken');if(tok){switchStudentTab('homework');await renderStudentHomework();const {data,error}=await sb.rpc('lg_claim_homework',{p_token:studentToken,p_qr_token:tok});if(error||!data?.ok)msg($('#hwmsg'),data?.message||error?.message||'QR 인증 실패');else{const confirmed=await refreshLargeHomework();msg($('#hwmsg'),confirmed?'과제 제출 완료 · 서버 저장 확인':'QR 인증 응답 수신 · 현황 확인을 다시 누르세요.',confirmed);renderStudentScores()}cleanQuery(['hwtoken']);}}
+  else {const tok=u.searchParams.get('hwtoken');if(tok){switchStudentTab('homework');void renderStudentHomework();const {data,error}=await sb.rpc('lg_claim_homework',{p_token:studentToken,p_qr_token:tok});if(error||!data?.ok)msg($('#hwmsg'),data?.message||error?.message||'QR 인증 실패');else{const confirmed=await refreshLargeHomework();msg($('#hwmsg'),confirmed?'과제 제출 완료 · 서버 저장 확인':'QR 인증 응답 수신 · 현황 확인을 다시 누르세요.',confirmed);renderStudentScores()}cleanQuery(['hwtoken']);}}
 }
 function cleanQuery(keys){const u=new URL(location.href);keys.forEach(k=>u.searchParams.delete(k));history.replaceState({},'',u.pathname+(u.search?u.search:''));}
 
@@ -1878,9 +1878,9 @@ async function refreshRecentHomework(box,key,sem,quiz=null){
 async function renderTeacherChineseHomework(){
   const pane=$('#thomework'),sem=selectedSemester(),key=teacherCourse;
   if(!sem)return;
-  pane.innerHTML=`<div class="card"><div class="row"><h3 class="section-title">${esc(courseLabel(key))} 차수별 과제물 검사</h3><button id="roundHwRefresh">현황 새로고침</button></div><div class="notice">마감된 각 듣기평가의 만점자는 자동 제출 완료됩니다. 나머지 학생은 실물 과제 검사 후 해당 차수 QR을 촬영합니다. QR 검사에는 시간 제한이 없으며 다른 차수와 독립적으로 운영됩니다. 검사 종료 후에도 해당 차수의 QR 검사 시작을 누르면 같은 QR을 다시 사용할 수 있습니다.</div><div id="roundHwRows" style="margin-top:10px">현황 확인 중…</div><div id="roundHwQR" style="margin-top:12px"></div><div id="roundHwMsg" class="muted"></div></div>`;
+  pane.innerHTML=`<div class="card"><div class="row"><h3 class="section-title">${esc(courseLabel(key))} 차수별 과제물 검사</h3><button id="roundHwRefresh">현황 새로고침</button></div><div class="notice">마감된 각 듣기평가의 만점자는 자동 제출 완료됩니다. 나머지 학생은 실물 과제 검사 후 해당 차수 QR을 촬영합니다. 검사는 교수자가 종료할 때까지 계속되며 QR은 15초마다 자동 갱신됩니다. 검사 재개 시 새 QR이 발급되고 이전 QR은 사용할 수 없습니다.</div><div id="roundHwRows" style="margin-top:10px">현황 확인 중…</div><div id="roundHwQR" style="margin-top:12px"></div><div id="roundHwMsg" class="muted"></div></div>`;
   const box=$('#roundHwRows'),qrBox=$('#roundHwQR'),message=$('#roundHwMsg');
-  let activeQuiz=null,busy=false,request=0;
+  let activeQuiz=null,busy=false,request=0,qrPolling=false,activeUrl=null,shownRoundUrl='',tick=0;
   const valid=()=>$('#roundHwRows')===box&&teacherCourse===key&&Number(selectedSemester()?.id)===Number(sem.id)&&currentTeacherTab==='homework';
   async function load(){
     const seq=++request;
@@ -1893,6 +1893,19 @@ async function renderTeacherChineseHomework(){
     box.innerHTML=rows.length?rows.map(r=>`<div class="q"><div class="row"><div><b>제${r.round}차 과제물</b><div class="muted">자동 ${r.auto_count}명 · QR/기존 인정 ${r.qr_count}명 · 미제출 ${r.pending_count}명 / 전체 ${r.total_students}명 · ${r.qr_open?'검사 중':'검사 대기'}</div></div><button class="primary" data-round-qr="${r.quiz_id}" data-round-no="${r.round}">${r.qr_open?'QR 다시 보기':'QR 검사 시작'}</button></div></div>`).join(''):'<div class="muted">마감된 성적 반영 듣기평가가 없습니다.</div>';
     box.querySelectorAll('[data-round-qr]').forEach(btn=>btn.onclick=()=>openQR(Number(btn.dataset.roundQr),Number(btn.dataset.roundNo),btn));
   }
+  async function refreshRoundQR(){
+    if(!valid()||busy||qrPolling||activeQuiz===null||!activeUrl)return;
+    const id=activeQuiz;qrPolling=true;
+    try{
+      const {data,error}=await sb.rpc('sm_round_homework_qr',{p_course:key,p_semester_id:sem.id,p_quiz_id:id});
+      if(!valid()||busy||activeQuiz!==id)return;
+      if(error||!data?.ok){$('#roundHwImg')?.replaceChildren();shownRoundUrl='';msg(message,'QR 갱신 실패 · 잠시 후 다시 시도합니다.');return;}
+      if(!data.active){activeQuiz=null;activeUrl=null;shownRoundUrl='';qrBox.innerHTML='';msg(message,'QR 검사가 종료되었습니다.');await load();return;}
+      const url=new URL(activeUrl);url.searchParams.set('roundqr',data.token);
+      if(shownRoundUrl!==url.href){drawClearHomeworkQR($('#roundHwImg'),url.href);shownRoundUrl=url.href;msg(message,'15초마다 새 QR로 자동 갱신됩니다.',true);}
+    }catch(e){if(valid()&&activeQuiz===id){$('#roundHwImg')?.replaceChildren();shownRoundUrl='';msg(message,e?.message||'QR 갱신 실패');}}
+    finally{qrPolling=false;}
+  }
   async function openQR(id,round,btn){
     if(busy||!valid())return;busy=true;btn.disabled=true;
     try{
@@ -1901,9 +1914,9 @@ async function renderTeacherChineseHomework(){
       const {data,error}=await sb.rpc('sm_round_homework_gate',{p_course:key,p_semester_id:sem.id,p_quiz_id:id,p_open:true});
       if(!valid())return;
       if(error||!data?.ok||!data.token)throw Error(error?.message||data?.message||'QR 생성 실패');
-      activeQuiz=id;url.searchParams.set('hwround',String(id));url.searchParams.set('roundqr',data.token);
-      qrBox.innerHTML=`<div class="q"><div class="row"><b>제${round}차 과제물 검사 QR</b><button id="stopRoundHw" class="danger">QR 검사 종료</button></div><div id="roundHwImg" class="qrbox" style="margin-top:8px"></div><div class="muted">사진 촬영 없이 카메라로 직접 인식 · 해당 차수만 인정 · 종료 후 재사용 가능</div><div data-recent-hw class="q"></div></div>`;
-      drawClearHomeworkQR($('#roundHwImg'),url.href);
+      activeQuiz=id;url.searchParams.set('hwround',String(id));activeUrl=url.href;url.searchParams.set('roundqr',data.token);
+      qrBox.innerHTML=`<div class="q"><div class="row"><b>제${round}차 과제물 검사 QR</b><button id="stopRoundHw" class="danger">QR 검사 종료</button></div><div id="roundHwImg" class="qrbox" style="margin-top:8px"></div><div class="muted">카메라로 직접 인식 · 해당 차수만 인정 · 15초마다 자동 갱신</div><div data-recent-hw class="q"></div></div>`;
+      drawClearHomeworkQR($('#roundHwImg'),url.href);shownRoundUrl=url.href;
       $('#stopRoundHw').onclick=async()=>{
         if(busy||!valid())return;busy=true;
         const stop=$('#stopRoundHw');stop.disabled=true;
@@ -1911,7 +1924,7 @@ async function renderTeacherChineseHomework(){
           const {data:r,error:e}=await sb.rpc('sm_round_homework_gate',{p_course:key,p_semester_id:sem.id,p_quiz_id:id,p_open:false});
           if(!valid())return;
           if(e||!r?.ok){msg(message,e?.message||r?.message||'QR 종료 실패');return}
-          activeQuiz=null;qrBox.innerHTML='';msg(message,`제${round}차 QR 검사를 종료했습니다. 검사 시작을 누르면 다시 사용할 수 있습니다.`,true);await load();
+          activeQuiz=null;activeUrl=null;shownRoundUrl='';qrBox.innerHTML='';msg(message,`제${round}차 QR 검사를 종료했습니다. 재개 시 새 QR이 발급됩니다.`,true);await load();
         }catch(e){if(valid())msg(message,e?.message||'QR 종료 실패')}
         finally{busy=false;if(stop.isConnected)stop.disabled=false}
       };
@@ -1921,15 +1934,33 @@ async function renderTeacherChineseHomework(){
   }
   $('#roundHwRefresh').onclick=load;
   await load();
-  if(valid()){clearInterval(homeworkQrTimer);homeworkQrTimer=setInterval(()=>{if(valid()&&!busy&&!document.hidden)load()},5000)}
+  if(valid()){clearInterval(homeworkQrTimer);homeworkQrTimer=setInterval(()=>{if(valid()&&!busy&&!document.hidden){void refreshRoundQR();if(++tick%5===0)void load()}},1000)}
 }
 async function renderTeacherLargeHomework(){
-  clearInterval(homeworkQrTimer);homeworkQrTimer=null;const pane=$('#thomework'),sem=selectedSemester(),key=teacherCourse,sl=course(key).slot;pane.innerHTML=`<div class="card bigqr"><div class="row"><div><h3 class="section-title">${esc(courseLabel(teacherCourse))} 기말 과제 제출 QR</h3><div class="muted">기말고사 당일 한 번 사용 · 학생별 1회만 인정 · 여러 학생 동시 인증 가능</div></div><div><button id="startDynQR" class="primary">과제 QR 시작</button> <button id="stopDynQR" class="danger">QR 종료</button></div></div><div class="notice" style="margin-top:10px">학생은 퇴실하면서 실물 과제를 교수님께 제출한 직후 교수님 휴대폰의 QR을 찍습니다. 교수자와 조교는 동일한 고정 QR을 공유하며 QR 종료 전까지 인증할 수 있습니다. 학생 휴대폰은 미리 해당 과목에 로그인해 두는 것이 좋습니다.</div><div id="dynStatus" class="q"><b>상태 확인 중…</b></div><div id="dynQR" class="qrbox"></div><div id="dynMsg" class="muted" style="margin-top:8px"></div><div id="largeRecentHw" class="q"></div></div>`;
-  let shownUrl='';const recent=$('#largeRecentHw');const valid=()=>recent?.isConnected&&teacherCourse===key&&Number(selectedSemester()?.id)===Number(sem.id)&&currentTeacherTab==='homework';
-  const update=async()=>{if(!valid())return;const {data,error}=await sb.rpc('lg_get_homework_qr',{p_semester_id:sem.id,p_slot:sl});if(!valid())return;void refreshRecentHomework(recent,sl,sem.id);if(error){msg($('#dynMsg'),error.message);return}$('#dynStatus').innerHTML=`<b>${data?.active?'QR 작동 중':'QR 꺼짐'} · 제출 확인 ${data?.confirmed||0}/${data?.total||0}명</b>`;const box=$('#dynQR');if(data?.active&&data.token){let url;try{url=await makeSemesterStudentUrl(sem.id,key);if(!valid())return}catch(e){msg($('#dynMsg'),e?.message||'학생 QR 생성 실패');return}url.searchParams.set('hwtoken',data.token);if(shownUrl!==url.href){box.innerHTML='';try{drawClearHomeworkQR(box,url.href);shownUrl=url.href;}catch(e){msg($('#dynMsg'),'QR 생성 실패: '+(e?.message||e));return;}}$('#dynMsg').textContent='고정 QR · 사진 촬영 없이 카메라로 직접 인식';$('#dynMsg').className='ok'}else {shownUrl='';$('#dynMsg').textContent='';box.innerHTML='<div class="muted">[과제 QR 시작]을 누르면 이곳에 큰 QR이 표시됩니다.</div>'}};
-  $('#startDynQR').onclick=async()=>{const {error}=await sb.rpc('lg_start_homework_session',{p_semester_id:sem.id,p_slot:sl});if(error){msg($('#dynMsg'),error.message);return}await update();clearInterval(homeworkQrTimer);homeworkQrTimer=setInterval(update,3000)};
-  $('#stopDynQR').onclick=async()=>{if(!confirm('과제 QR을 종료할까요? 종료 즉시 기존 QR은 사용할 수 없습니다.'))return;const {error}=await sb.rpc('lg_stop_homework_session',{p_semester_id:sem.id,p_slot:sl});clearInterval(homeworkQrTimer);homeworkQrTimer=null;if(error)msg($('#dynMsg'),error.message);else update()};
-  await update();const {data}=await sb.rpc('lg_get_homework_qr',{p_semester_id:sem.id,p_slot:sl});if(data?.active)homeworkQrTimer=setInterval(update,3000);
+  clearInterval(homeworkQrTimer);homeworkQrTimer=null;const pane=$('#thomework'),sem=selectedSemester(),key=teacherCourse,sl=course(key).slot;pane.innerHTML=`<div class="card bigqr"><div class="row"><div><h3 class="section-title">${esc(courseLabel(teacherCourse))} 기말 과제 제출 QR</h3><div class="muted">기말고사 당일 한 번 사용 · 학생별 1회만 인정 · 여러 학생 동시 인증 가능</div></div><div><button id="startDynQR" class="primary">과제 QR 시작</button> <button id="stopDynQR" class="danger">QR 종료</button></div></div><div class="notice" style="margin-top:10px">학생은 퇴실하면서 실물 과제를 교수님께 제출한 직후 교수님 휴대폰의 QR을 찍습니다. 교수자와 조교는 같은 시점의 QR을 공유하며 QR은 15초마다 자동 갱신됩니다. 종료 또는 재개 시 이전 QR은 무효입니다. 학생 휴대폰은 미리 해당 과목에 로그인해 두는 것이 좋습니다.</div><div id="dynStatus" class="q"><b>상태 확인 중…</b></div><div id="dynQR" class="qrbox"></div><div id="dynMsg" class="muted" style="margin-top:8px"></div><div id="largeRecentHw" class="q"></div></div>`;
+  let shownUrl='',updating=false,changing=false,revision=0,largeBaseUrl=null,recentTick=0;const recent=$('#largeRecentHw');const valid=()=>recent?.isConnected&&teacherCourse===key&&Number(selectedSemester()?.id)===Number(sem.id)&&currentTeacherTab==='homework';
+  const update=async()=>{
+    if(!valid()||updating||changing)return;updating=true;const rev=revision;
+    try{
+      const {data,error}=await sb.rpc('lg_get_homework_qr',{p_semester_id:sem.id,p_slot:sl});
+      if(!valid()||rev!==revision)return;
+      if(++recentTick%5===1)void refreshRecentHomework(recent,sl,sem.id);
+      const box=$('#dynQR');
+      if(error){box.replaceChildren();shownUrl='';msg($('#dynMsg'),'QR 갱신 실패 · 잠시 후 다시 시도합니다.');return;}
+      $('#dynStatus').innerHTML=`<b>${data?.active?'QR 작동 중':'QR 꺼짐'} · 제출 확인 ${data?.confirmed||0}/${data?.total||0}명</b>`;
+      if(data?.active&&data.token){
+        if(!largeBaseUrl)largeBaseUrl=(await makeSemesterStudentUrl(sem.id,key)).href;
+        if(!valid()||rev!==revision)return;
+        const url=new URL(largeBaseUrl);url.searchParams.set('hwtoken',data.token);
+        if(shownUrl!==url.href){drawClearHomeworkQR(box,url.href);shownUrl=url.href;}
+        $('#dynMsg').textContent='15초마다 자동 갱신 · 현재 QR을 카메라로 직접 인식';$('#dynMsg').className='ok';
+      }else{shownUrl='';$('#dynMsg').textContent='';box.innerHTML='<div class="muted">[과제 QR 시작]을 누르면 이곳에 큰 QR이 표시됩니다.</div>';}
+    }catch(e){if(valid()&&rev===revision){$('#dynQR').replaceChildren();shownUrl='';msg($('#dynMsg'),e?.message||'QR 갱신 실패');}}
+    finally{updating=false;}
+  };
+  $('#startDynQR').onclick=async()=>{if(changing)return;changing=true;revision++;try{const {error}=await sb.rpc('lg_start_homework_session',{p_semester_id:sem.id,p_slot:sl});if(error&&valid())msg($('#dynMsg'),error.message);}finally{changing=false;}if(valid())void update();};
+  $('#stopDynQR').onclick=async()=>{if(changing||!confirm('과제 QR을 종료할까요? 종료 즉시 기존 QR은 사용할 수 없습니다.'))return;changing=true;revision++;try{const {error}=await sb.rpc('lg_stop_homework_session',{p_semester_id:sem.id,p_slot:sl});if(!valid())return;if(error)msg($('#dynMsg'),error.message);else{$('#dynQR').replaceChildren();shownUrl='';}}finally{changing=false;}if(valid())void update();};
+  await update();if(valid())homeworkQrTimer=setInterval(()=>{if(!document.hidden)void update()},1000);
 }
 
 async function renderTeacherPledge(){
