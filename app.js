@@ -1328,9 +1328,121 @@ function startTeacherAttendanceMonitor(pane,sem,key,w){
   }
   tick();
 }
+// Attendance word copy: reuse only the same course/period, never attendance data or gate state.
+function attendanceCopyQuery(table,fields,semId,slot,first,last){
+  let q=sb.from(table).select(fields).eq('semester_id',semId).gte('week',first).lte('week',last);
+  if(slot)q=q.eq('slot',slot);
+  return q;
+}
+async function readAttendanceCopyTarget(key,semId,first,last){
+  const prefix=isChinese(key)?cPrefix(key):'lg',slot=isChinese(key)?null:course(key).slot;
+  const [wr,weekr,cr]=await Promise.all([
+    attendanceCopyQuery(prefix+'_attendance_words','week,period,start_word,end_word',semId,slot,first,last),
+    attendanceCopyQuery(prefix+'_attendance_weeks','week,finalized',semId,slot,first,last),
+    sb.from('attendance_period_controls').select('week,period,start_state,end_state,start_opened_at,start_closed_at,end_opened_at,end_closed_at').eq('semester_id',semId).eq('course_key',course(key).slot).gte('week',first).lte('week',last)
+  ]);
+  const bad=[wr,weekr,cr].find(r=>r.error);if(bad)throw bad.error;
+  // Read all matching records, including manual/excused records, without reading student names.
+  const records=[];
+  for(let i=0;;i+=500){
+    const r=await attendanceCopyQuery(prefix+'_attendance_records','week,period',semId,slot,first,last).order('week').order('period').order('student_id').range(i,i+499);
+    if(r.error)throw r.error;
+    records.push(...(r.data||[]));
+    if((r.data||[]).length<500)break;
+  }
+  return {words:wr.data||[],weeks:weekr.data||[],controls:cr.data||[],records};
+}
+function buildAttendanceCopyPlan(source,target){
+  const periodKey=r=>Number(r.week)+':'+Number(r.period);
+  const words=new Map(target.words.map(r=>[periodKey(r),r])),weeks=new Map(target.weeks.map(r=>[Number(r.week),r]));
+  const controls=new Map(target.controls.map(r=>[periodKey(r),r]));
+  const seen=new Set(target.records.map(periodKey));
+  const filled=v=>typeof v==='string'&&v.trim().length>0;
+  const plan={rows:[],copied:0,existing:0,locked:0,sourceEmpty:0};
+  for(const src of source){
+    const w=Number(src.week),p=Number(src.period);
+    if(w<2||w>14||p<1||p>3)continue;
+    const k=periodKey(src),dst=words.get(k),wk=weeks.get(w),ctrl=controls.get(k);
+    const locked=!wk||wk.finalized||seen.has(k)||(ctrl&&((ctrl.start_state||'waiting')!=='waiting'||(ctrl.end_state||'waiting')!=='waiting'||ctrl.start_opened_at||ctrl.start_closed_at||ctrl.end_opened_at||ctrl.end_closed_at));
+    const changes={};
+    for(const field of ['start_word','end_word']){
+      if(!filled(src[field]))plan.sourceEmpty++;
+      else if(locked)plan.locked++;
+      else if(filled(dst?.[field]))plan.existing++;
+      else {changes[field]=src[field];plan.copied++;}
+    }
+    if(Object.keys(changes).length)plan.rows.push({week:w,period:p,dst,changes});
+  }
+  return plan;
+}
+function attendanceWordCopyPanel(sem){
+  const opts=semesters.filter(x=>Number(x.id)!==Number(sem.id)).map(x=>'<option value="'+Number(x.id)+'">'+esc(x.name)+'</option>').join('');
+  return '<div class="q" style="margin-top:10px"><b>이전 학기 출석 단어 복사</b><div class="toolbar" style="margin-top:6px"><label>원본 학기<select id="attendanceCopySource"><option value="">학기 선택</option>'+opts+'</select></label><button id="copyAttendanceWeek" class="primary">선택 주차 단어 복사</button><button id="copyAttendanceAll">전체 학기 단어 복사</button></div><div class="muted">같은 과목·주차·교시의 시작·종료 단어만 빈칸에 복사합니다. 1·15주차, 이미 설정된 단어, 출석을 진행한 교시 및 확정 주차는 유지합니다.</div><div id="attendanceCopyMsg" class="muted" aria-live="polite"></div></div>';
+}
+function bindAttendanceWordCopy(pane,sem,key,refresh){
+  const sourceSelect=pane.querySelector('#attendanceCopySource'),weekBtn=pane.querySelector('#copyAttendanceWeek'),allBtn=pane.querySelector('#copyAttendanceAll'),status=pane.querySelector('#attendanceCopyMsg');
+  const weekSelect=pane.querySelector('#taWeek');
+  const active=()=>weekBtn.isConnected&&teacherCourse===key&&Number(selectedSemester()?.id)===Number(sem.id)&&currentTeacherTab==='attendance';
+  const dirty=()=>[...pane.querySelectorAll('[data-start],[data-end]')].some(el=>el.value!==el.defaultValue);
+  let busy=false;
+  const run=async all=>{
+    if(busy||!active())return;
+    const source=semesters.find(s=>Number(s.id)===Number(sourceSelect.value)),w=Number(weekSelect.value);
+    if(!source||Number(source.id)===Number(sem.id)){msg(status,'원본 학기를 선택하세요.');return;}
+    if(!all&&(w<2||w>14)){msg(status,'1·15주차는 자동 출석으로 단어 복사가 필요하지 않습니다.');return;}
+    if(dirty()){msg(status,'현재 입력 중인 단어를 먼저 저장한 뒤 복사하세요.');return;}
+    const first=all?2:w,last=all?14:w,slot=isChinese(key)?null:course(key).slot,prefix=isChinese(key)?cPrefix(key):'lg',table=prefix+'_attendance_words';
+    const current=()=>active()&&Number(sourceSelect.value)===Number(source.id)&&(all||Number(weekSelect.value)===w);
+    busy=true;weekBtn.disabled=allBtn.disabled=sourceSelect.disabled=weekSelect.disabled=true;
+    let changed=0;
+    try{
+      msg(status,'복사할 단어와 대상 출석 설정 확인 중…',true);
+      const [sr,target]=await Promise.all([attendanceCopyQuery(table,'week,period,start_word,end_word',source.id,slot,first,last),readAttendanceCopyTarget(key,sem.id,first,last)]);
+      if(sr.error)throw sr.error;if(!current())return;
+      let plan=buildAttendanceCopyPlan(sr.data||[],target);
+      const summary=courseLabel(key)+' · '+source.name+' → '+sem.name+'\n'+(all?'2~14주차 전체':w+'주차')+' · 복사 가능 '+plan.copied+'개 / 기존 단어 유지 '+plan.existing+'개 / 진행·확정 교시 유지 '+plan.locked+'개';
+      if(!plan.copied){msg(status,summary+' · 복사할 새 단어가 없습니다.',true);return;}
+      if(!confirm(summary+'\n빈칸에만 복사할까요? 출석 기록과 열기/마감 상태는 복사하지 않습니다.')||!current()||dirty())return;
+      // Re-read immediately before writing, in case the professor began attendance or edited a word.
+      const latest=await readAttendanceCopyTarget(key,sem.id,first,last);
+      if(!current()||dirty())return;
+      const fresh=buildAttendanceCopyPlan(sr.data||[],latest);
+      const signature=p=>JSON.stringify(p.rows.map(r=>[r.week,r.period,r.dst||null,r.changes]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]));
+      if(signature(plan)!==signature(fresh))throw Error('대상 출석 설정이 변경됐습니다. 다시 확인 후 복사하세요.');
+      plan=fresh;
+      const rows=plan.rows.sort((a,b)=>a.week-b.week||a.period-b.period);
+      let checkedWeek=null;
+      for(const r of rows){
+        if(!current())throw Error('과목·학기 또는 주차 선택이 변경됐습니다.');
+        // Recheck each week before writing its periods; conditional writes below also guard both words.
+        if(checkedWeek!==r.week){
+          const check=await readAttendanceCopyTarget(key,sem.id,r.week,r.week);
+          const recheck=buildAttendanceCopyPlan((sr.data||[]).filter(x=>Number(x.week)===r.week),check);
+          if(signature({rows:rows.filter(x=>x.week===r.week)})!==signature(recheck))throw Error('출석이 진행됐거나 단어가 변경됐습니다. 복사를 중단합니다.');
+          checkedWeek=r.week;
+        }
+        if(!current()||dirty())throw Error('과목·학기 또는 입력 내용이 변경됐습니다.');
+        let result;
+        if(r.dst){
+          let req=sb.from(table).update(r.changes).eq('semester_id',sem.id).eq('week',r.week).eq('period',r.period);
+          if(slot)req=req.eq('slot',slot);
+          for(const field of ['start_word','end_word'])req=r.dst[field]==null?req.is(field,null):req.eq(field,r.dst[field]);
+          result=await req.select('week,period');
+        }else{
+          result=await sb.from(table).insert({semester_id:sem.id,...(slot?{slot}:{}),week:r.week,period:r.period,start_word:'',end_word:'',...r.changes}).select('week,period');
+        }
+        if(result.error||result.data?.length!==1)throw result.error||Error('대상 단어가 변경되어 복사를 중단합니다.');
+        changed+=Object.keys(r.changes).length;
+      }
+      if(active()){await refresh();msg(status,'출석 단어 '+changed+'개 복사 완료 · 기존 단어 및 출석 기록 유지',true);}
+    }catch(e){if(active()){if(changed&&!dirty())await refresh();msg(status,'복사 중단: '+(e?.message||String(e))+' · 복사된 '+changed+'개는 유지됩니다.');}}
+    finally{busy=false;weekBtn.disabled=allBtn.disabled=sourceSelect.disabled=weekSelect.disabled=false;}
+  };
+  weekBtn.onclick=()=>run(false);allBtn.onclick=()=>run(true);
+}
 async function renderTeacherAttendance(){
   const pane=$('#tattendance'),sem=selectedSemester(),monitorKey=teacherCourse;
-  pane.innerHTML=`<div class="card"><h3 class="section-title">${esc(courseLabel(teacherCourse))} 출석 설정</h3><label style="max-width:220px;display:block">주차<select id="taWeek">${weekOpts()}</select></label><div id="taBody" style="margin-top:10px"></div></div>`;
+  pane.innerHTML=`<div class="card"><h3 class="section-title">${esc(courseLabel(teacherCourse))} 출석 설정</h3><label style="max-width:220px;display:block">주차<select id="taWeek">${weekOpts()}</select></label>${attendanceWordCopyPanel(sem)}<div id="taBody" style="margin-top:10px"></div></div>`;
 
   const load=async()=>{
     const w=Number($('#taWeek').value);
@@ -1604,6 +1716,7 @@ async function renderTeacherAttendance(){
       });
     }
   };
+  bindAttendanceWordCopy(pane,sem,monitorKey,load);
   $('#taWeek').onchange=load;load();
 }
 
