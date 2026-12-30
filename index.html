@@ -24,7 +24,7 @@
       <h3 class="section-title">학생 로그인</h3>
       <div class="coursepick" id="studentCoursePick">
         <button data-course="chinese1" class="active">소형1 · 중국어1</button>
-        <button data-course="chinese2">소형2 · 중국어2</button>
+        <button data-course="chinese2">소형2 · 한자와 중국어</button>
         <button data-course="large1">대형1</button>
         <button data-course="large2">대형2</button>
       </div>
@@ -54,7 +54,7 @@
     </div>
     <div id="teacherApp" class="hidden">
       <div class="card row">
-        <div class="toolbar"><label>관리할 학기<select id="semesterSelect"></select></label><label>과목<select id="teacherCourseSelect"><option value="chinese1">소형1 · 중국어1</option><option value="chinese2">소형2 · 중국어2</option><option value="large1">대형1</option><option value="large2">대형2</option></select></label><span id="semesterBadge" class="badge"></span></div>
+        <div class="toolbar"><label>관리할 학기<select id="semesterSelect"></select></label><label>과목<select id="teacherCourseSelect"><option value="chinese1">소형1 · 중국어1</option><option value="chinese2">소형2 · 한자와 중국어</option><option value="large1">대형1</option><option value="large2">대형2</option></select></label><span id="semesterBadge" class="badge"></span></div>
         <div class="toolbar"><button id="openTeacherPassword" type="button">비밀번호 변경</button><button id="teacherLogoutBtn">교수자 로그아웃</button></div>
       </div>
       <div id="teacherPasswordPanel" class="card hidden"><h3 class="section-title">교수자 비밀번호 변경</h3><form id="teacherPasswordForm"><div class="grid g2"><label>현재 비밀번호<span style="position:relative;display:block"><input id="currentTeacherPassword" type="password" autocomplete="current-password" style="padding-right:48px;box-sizing:border-box;width:100%"><button type="button" data-password-eye="currentTeacherPassword" aria-label="비밀번호 표시" aria-pressed="false" style="position:absolute;right:4px;top:50%;transform:translateY(-50%);padding:6px;min-height:0;background:transparent;border:0;color:inherit"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg></button></span></label><label>새 비밀번호 (8자 이상)<span style="position:relative;display:block"><input id="newTeacherPassword" type="password" autocomplete="new-password" style="padding-right:48px;box-sizing:border-box;width:100%"><button type="button" data-password-eye="newTeacherPassword" aria-label="비밀번호 표시" aria-pressed="false" style="position:absolute;right:4px;top:50%;transform:translateY(-50%);padding:6px;min-height:0;background:transparent;border:0;color:inherit"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg></button></span></label><label>새 비밀번호 확인<span style="position:relative;display:block"><input id="confirmTeacherPassword" type="password" autocomplete="new-password" style="padding-right:48px;box-sizing:border-box;width:100%"><button type="button" data-password-eye="confirmTeacherPassword" aria-label="비밀번호 표시" aria-pressed="false" style="position:absolute;right:4px;top:50%;transform:translateY(-50%);padding:6px;min-height:0;background:transparent;border:0;color:inherit"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg></button></span></label></div><div class="toolbar" style="margin-top:10px"><button id="saveTeacherPassword" type="submit" class="primary">비밀번호 변경</button><button id="cancelTeacherPassword" type="button">닫기</button></div><div id="teacherPasswordMsg" role="status" class="muted"></div></form></div><div class="tabs" id="ttabs">
@@ -67,6 +67,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <script src="config.js"></script>
-<script src="app.js?v=20261230-copy-all-courses"></script>
+<script src="app.js?v=20261230-small2-labels"></script>
 </body>
 </html>
