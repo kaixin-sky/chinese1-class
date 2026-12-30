@@ -1616,6 +1616,93 @@ function listeningWeekForDate(first,date){
     return Math.min(15,Math.max(1,1+Math.floor(days/7)));
   }catch{return null}
 }
+
+function semesterAnswerCopyPanel(sem){
+  const options=semesters.filter(s=>Number(s.id)!==Number(sem.id)).map(s=>'<option value="'+Number(s.id)+'">'+esc(s.name)+'</option>').join('');
+  return '<div class="card"><h3 class="section-title">이전 학기 정답 복사</h3><div class="toolbar"><label>원본 학기<select id="answerCopySource"><option value="">학기 선택</option>'+options+'</select></label><button id="answerCopyBtn" class="primary">듣기평가·기말 정답 복사</button></div><div class="muted">1~15차 및 기말 정답만 비공개로 준비합니다. 기존 실제 답안·공개/마감 시험·성적은 덮어쓰지 않습니다.</div></div>';
+}
+function buildSemesterAnswerCopyPlan(src,dst,srcFinal,dstFinal,blockedQuizIds,finalHasSubmissions){
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  const isQuizDefault=d=>Number(d.round)===1&&same(d.answer_key,['A','A','A','A','A']);
+  const isFinalDefault=d=>same(d.answer_key,Array.from({length:20},(_,i)=>['A','B','C','D'][i%4]));
+  const safe=d=>!d.is_open&&!d.is_closed;
+  const plan={inserts:[],updates:[],skips:[],unchanged:[],finalAction:'none'};
+  const byRound=new Map(dst.map(d=>[Number(d.round),d]));
+  for(const s of src){
+    const d=byRound.get(Number(s.round));
+    if(!d)plan.inserts.push(s);
+    else if(!safe(d)||blockedQuizIds.has(Number(d.id)))plan.skips.push(s.round);
+    else if(same(s.answer_key,d.answer_key))plan.unchanged.push(s.round);
+    else if(isQuizDefault(d))plan.updates.push({s,d});
+    else plan.skips.push(s.round);
+  }
+  if(srcFinal){
+    if(!dstFinal&&!finalHasSubmissions)plan.finalAction='insert';
+    else if(!dstFinal||!safe(dstFinal)||finalHasSubmissions)plan.finalAction='skip';
+    else if(same(srcFinal.answer_key,dstFinal.answer_key))plan.finalAction='same';
+    else if(isFinalDefault(dstFinal))plan.finalAction='update';
+    else plan.finalAction='skip';
+  }
+  return plan;
+}
+function bindSemesterAnswerCopy(pane,sem){
+  const btn=pane.querySelector('#answerCopyBtn'),selector=pane.querySelector('#answerCopySource');
+  if(!btn||!selector)return;
+  const stillSelected=()=>teacherCourse==='chinese1'&&Number(selectedSemester()?.id)===Number(sem.id)&&currentTeacherTab==='quiz';
+  btn.onclick=async()=>{
+    const source=semesters.find(s=>Number(s.id)===Number(selector.value));
+    if(!source||Number(source.id)===Number(sem.id)||!stillSelected()){alert('복사할 원본 학기를 선택하세요.');return;}
+    btn.disabled=true;
+    let changed=0;
+    try{
+      const src=Number(source.id),dst=Number(sem.id);
+      const rs=await Promise.all([
+        sb.from('c1_quizzes').select('round,answer_key,counted').eq('semester_id',src).gte('round',1).lte('round',15).order('round'),
+        sb.from('c1_quizzes').select('id,round,answer_key,is_open,is_closed').eq('semester_id',dst),
+        sb.from('c1_final_exam').select('answer_key').eq('semester_id',src).maybeSingle(),
+        sb.from('c1_final_exam').select('answer_key,is_open,is_closed').eq('semester_id',dst).maybeSingle(),
+        sb.from('c1_quiz_submissions').select('quiz_id').eq('semester_id',dst).range(0,999),
+        sb.from('c1_quiz_manual_grades').select('quiz_id').eq('semester_id',dst).range(0,999),
+        sb.from('c1_final_submissions').select('student_id',{count:'exact',head:true}).eq('semester_id',dst)
+      ]);
+      const bad=rs.find(r=>r.error);if(bad)throw bad.error;
+      if(!stillSelected())return;
+      const blocked=new Set([...(rs[4].data||[]),...(rs[5].data||[])].map(x=>Number(x.quiz_id)));
+      // If the list may be truncated, never replace any existing quiz.
+      if(rs[4].data?.length>=1000||rs[5].data?.length>=1000)for(const d of rs[1].data||[])blocked.add(Number(d.id));
+      const finalSource=rs[2].data,finalDest=rs[3].data;
+      const plan=buildSemesterAnswerCopyPlan(rs[0].data||[],rs[1].data||[],finalSource,finalDest,blocked,Number(rs[6].count)>0);
+      const finalLabels={insert:'신규 등록',update:'시스템 기본값 교체',same:'이미 일치',skip:'기존 정답/응시 기록 보존',none:'원본 없음'};
+      const summary='원본: '+source.name+' → 대상: '+sem.name+'\n듣기평가 신규 '+plan.inserts.length+'차 / 기본값 교체 '+plan.updates.length+'차 / 이미 일치 '+plan.unchanged.length+'차 / 기존 보존 '+plan.skips.length+'차\n기말: '+finalLabels[plan.finalAction]+'\n복사하는 정답은 모두 비공개입니다. 성적/응시 기록은 복사하지 않습니다.';
+      if(!confirm(summary+'\n진행할까요?')||!stillSelected())return;
+      if(plan.inserts.length){
+        const r=await sb.from('c1_quizzes').insert(plan.inserts.map(s=>({semester_id:dst,round:s.round,answer_key:s.answer_key,counted:s.counted,scheduled_week:s.round,is_open:false,is_closed:false,closed_at:null}))).select('round');
+        if(r.error)throw r.error;changed+=(r.data||[]).length;
+      }
+      for(const {s,d} of plan.updates){
+        const checks=await Promise.all([sb.from('c1_quiz_submissions').select('quiz_id',{head:true,count:'exact'}).eq('semester_id',dst).eq('quiz_id',d.id),sb.from('c1_quiz_manual_grades').select('quiz_id',{head:true,count:'exact'}).eq('semester_id',dst).eq('quiz_id',d.id)]);
+        if(checks.some(r=>r.error||r.count!==0))throw Error('기존 응시 기록이 있거나 확인하지 못했습니다. 교체를 중단합니다.');
+        const r=await sb.from('c1_quizzes').update({answer_key:s.answer_key,is_open:false,is_closed:false,closed_at:null}).eq('semester_id',dst).eq('id',d.id).eq('is_open',false).eq('is_closed',false).eq('answer_key','{'+d.answer_key.join(',')+'}').select('id');
+        if(r.error||r.data?.length!==1)throw r.error||Error('기존 시험의 상태가 변경되어 교체를 중단합니다.');changed++;
+      }
+      if(plan.finalAction==='insert'||plan.finalAction==='update'){
+        const row={answer_key:finalSource.answer_key,is_open:false,is_closed:false,closed_at:null};
+        let r;
+        if(plan.finalAction==='insert')r=await sb.from('c1_final_exam').insert({semester_id:dst,...row}).select('semester_id');
+        else{
+          const check=await sb.from('c1_final_submissions').select('student_id',{head:true,count:'exact'}).eq('semester_id',dst);
+          if(check.error||check.count!==0)throw Error('기말 응시 기록이 있거나 확인하지 못했습니다. 교체를 중단합니다.');
+          r=await sb.from('c1_final_exam').update(row).eq('semester_id',dst).eq('is_open',false).eq('is_closed',false).eq('answer_key','{'+finalDest.answer_key.join(',')+'}').select('semester_id');
+        }
+        if(r.error||r.data?.length!==1)throw r.error||Error('기말 시험 상태가 바뀌어 교체를 중단합니다.');changed++;
+      }
+      alert('정답 복사 완료: '+changed+'건 변경.\n'+summary);
+      if(stillSelected())await renderTeacherQuiz();
+    }catch(e){alert('복사 중단: '+(e?.message||String(e))+'\n이미 변경된 '+changed+'건은 유지됩니다. 다시 확인 후 진행하세요.');if(stillSelected())await renderTeacherQuiz();}
+    finally{btn.disabled=false;}
+  };
+}
+
 async function renderTeacherQuiz(){
   if(!isChinese(teacherCourse)){currentTeacherTab='midterm';switchTeacherPane('midterm');return renderTeacherMidterm()}
   const pane=$('#tquiz'),sem=selectedSemester(),p=cPrefix(teacherCourse);
@@ -1647,6 +1734,7 @@ async function renderTeacherQuiz(){
   qs=(qs||[]).map(q=>({...q,_display_week:quizDisplayWeek(q)}));
   const maxRound=(qs||[]).reduce((m,q)=>Math.max(m,q.round),0);
   pane.innerHTML=`<div class="card"><div class="row"><div><h3 class="section-title">${esc(courseLabel(teacherCourse))} 듣기평가</h3><div class="muted">각 시험이 끝날 때마다 해당 차수의 <b>답안 제출 마감</b>을 눌러주세요. 마감 전에는 학생에게 점수·정답이 공개되지 않습니다.</div></div><button id="addQuizBtn" class="primary">제${maxRound+1}차 추가</button></div></div>${(isChinese(teacherCourse)?'<div class="notice"><b>차수별 과제물 인정</b>: 답안 마감 후 해당 차수 만점자는 자동 제출 완료됩니다. 나머지는 과제 메뉴에서 해당 차수 QR로 검사합니다. 실시 주차는 과제 인정에 영향을 주지 않습니다.</div>':'')}${(qs||[]).map(q=>quizEditor(q,null,null)).join('')||'<div class="card muted">아직 만든 듣기평가가 없습니다.</div>'}`;
+  if(teacherCourse==='chinese1'){pane.insertAdjacentHTML('afterbegin',semesterAnswerCopyPanel(sem));bindSemesterAnswerCopy(pane,sem);}
   // 제N차를 중복 클릭해서 같은 차수를 여러 번 추가하지 않도록 대기 상태를 표시한다.
   // 활성 학기의 새 회차는 오늘의 수업 주차를 기본값으로 사용한다.
   // 비활성 학기 또는 개강일 미설정 시 직전 회차를 참고하고, 교수자가 직접 선택할 수 있다.
