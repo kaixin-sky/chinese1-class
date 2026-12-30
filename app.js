@@ -1857,9 +1857,9 @@ async function readTeacherExamLive(semId,key,tab,ids){
   }
   return result;
 }
-function examMissingHtml(snapshot){
+function examMissingHtml(snapshot,live=true){
   const {total,submitted,missing,manual}=snapshot,manualIds=new Set(manual.map(st=>Number(st.id)));
-  return '<div class="q" style="border:1px solid #fecaca;background:#fffafa" aria-live="polite"><b>실시간 답안 제출 현황</b><div class="muted">서버 저장 기준 · 2초마다 갱신</div><div style="margin:6px 0">전체 '+total+'명 · <b style="color:#15803d">제출 '+submitted+'명</b> · <b style="color:#dc2626">미제출 '+missing.length+'명</b></div>'+
+  return '<div class="q" style="border:1px solid #fecaca;background:#fffafa" aria-live="polite"><b>'+ (live?'실시간 답안 제출 현황':'답안 제출 마감 현황')+'</b><div class="muted">서버 저장 기준 · '+(live?'2초마다 갱신':'마감된 시험')+'</div><div style="margin:6px 0">전체 '+total+'명 · <b style="color:#15803d">제출 '+submitted+'명</b> · <b style="color:#dc2626">미제출 '+missing.length+'명</b></div>'+
     (missing.length?'<div style="display:flex;gap:6px;flex-wrap:wrap">'+missing.map(st=>'<span style="background:#fee2e2;color:#b91c1c;border-radius:6px;padding:5px 8px;font-weight:700">'+esc(st.name)+' ('+esc(st.student_no||'-')+')'+(manualIds.has(Number(st.id))?' · 수동 점수 인정':'')+'</span>').join('')+'</div>':total?'<div class="ok">모든 학생이 제출했습니다.</div>':'<div class="muted">등록된 학생이 없습니다.</div>')+
     (manual.length?'<div class="muted" style="margin-top:6px">수동 점수 인정은 실제 답안 제출이 아니므로 미제출 명단에 표시됩니다.</div>':'')+'</div>';
 }
@@ -1871,7 +1871,8 @@ function startTeacherExamMonitor(pane,sem,key,tab,entries){
   function paint(e,snapshot){
     if(!valid()||!e.box.isConnected)return;
     e.status.textContent=(e.closed?'제출 마감됨 · ':'')+'답안 제출 '+snapshot.submitted+'/'+snapshot.total+'명'+(snapshot.manual.length?' · 수동 점수 인정 '+snapshot.manual.length+'명':'');
-    if(e.shown){const html=examMissingHtml(snapshot);if(e.lastHtml!==html){e.box.innerHTML=html;e.lastHtml=html;}}
+    e.needsRetry=false;
+    if(e.shown){const html=examMissingHtml(snapshot,!e.closed);if(e.lastHtml!==html){e.box.innerHTML=html;e.lastHtml=html;}}
     if(snapshot.submitted||snapshot.manual.length){const input=e.status.closest('.card')?.querySelector('[data-qcount]');if(input)input.disabled=true;}
   }
   async function refresh(ids){
@@ -1886,7 +1887,7 @@ function startTeacherExamMonitor(pane,sem,key,tab,entries){
     }catch(err){
       if(valid()&&rev===revision)for(const id of ids){
         const e=byId.get(String(id));if(!e)continue;
-        e.status.textContent='제출현황 확인 실패';
+        e.needsRetry=true;e.status.textContent='제출현황 확인 실패';
         if(e.shown){e.lastHtml=null;e.box.innerHTML='<div class="bad">제출현황 확인 실패 · 다시 조회합니다.</div>';}
       }
       throw err;
@@ -1894,14 +1895,14 @@ function startTeacherExamMonitor(pane,sem,key,tab,entries){
   }
   async function tick(){
     if(!valid())return;
-    const ids=entries.filter(e=>e.open&&!e.closed||e.shown&&!e.closed).map(e=>e.id);
+    const ids=entries.filter(e=>e.needsRetry||(!e.closed&&(e.open||e.shown))).map(e=>e.id);
     if(ids.length&&!document.hidden&&!polling){polling=true;try{await refresh(ids);}catch(e){}finally{polling=false;}}
     if(valid())setTimeout(tick,2000);
   }
   for(const e of entries){
-    e.shown=tab==='final'||e.open&&!e.closed;
+    e.shown=tab==='final'||e.open||e.closed;
+    e.needsRetry=true;
     if(e.shown)e.box.textContent='제출현황 확인 중…';
-    if(e.button)e.button.onclick=async()=>{e.shown=true;try{await refresh([e.id]);}catch(err){}};
   }
   void (async()=>{try{await refresh(entries.map(e=>e.id));}catch(err){}if(valid())setTimeout(tick,2000);})();
   return {
@@ -1973,7 +1974,7 @@ async function renderTeacherQuiz(){
     }catch(e){msg(card.querySelector('[data-mc-msg]'),e?.message||'설정 저장 실패')}
     finally{btn.disabled=false}
   });
-  const entries=(qs||[]).map(q=>({id:q.id,open:!!q.is_open,closed:!!q.is_closed,box:pane.querySelector('[id="missingQuiz'+q.id+'"]'),status:pane.querySelector('[data-qstatus="'+q.id+'"]'),button:pane.querySelector('[data-missing-quiz="'+q.id+'"]')}));
+  const entries=(qs||[]).map(q=>({id:q.id,open:!!q.is_open,closed:!!q.is_closed,box:pane.querySelector('[id="missingQuiz'+q.id+'"]'),status:pane.querySelector('[data-qstatus="'+q.id+'"]')}));
   monitor=startTeacherExamMonitor(pane,sem,key,'quiz',entries);
   pane.querySelectorAll('[data-close-quiz]').forEach(btn=>btn.onclick=async()=>{
     if(btn.disabled)return;
@@ -1994,7 +1995,7 @@ function quizEditor(q,submitted,total,isFinal=false){
   const count=q.answer_key.length,vals=Array.from({length:20},(_,i)=>q.answer_key[i]||'A');
   const label=isFinal?'기말고사':`제${q.round}차`,locked=!!(q.is_open||q.is_closed||Number(submitted)>0);
   const status=(q.is_closed?'제출 마감됨 · ':'')+(submitted==null?'제출현황 확인 중…':`답안 제출 ${submitted}/${total}`);
-  return `<div class="card"><div class="row"><div><h3 style="margin:0">${label}</h3>${isFinal?'<div class="muted">객관식 · 기말 성적 30점 환산</div>':''}</div><div class="toolbar"><b data-qstatus="${q.id}">${status}</b><button data-missing-quiz="${q.id}">제출현황 새로고침</button>${q.is_closed?'':`<button data-close-quiz="${q.id}" data-round="${q.round||1}" class="danger">${label} 답안 제출 마감</button>`}</div></div><div id="missingQuiz${q.id}" style="margin-top:8px"></div><div class="toolbar" style="margin-top:10px">${isFinal?'':`<label>실시 주차 (참고용)<select data-qweek>${weekOpts(q._display_week)}</select></label>`}<label>문항 수<select data-qcount ${locked?'disabled':''}>${(isFinal?[20]:[...new Set([5,6,count])].sort((a,b)=>a-b)).map(n=>`<option value="${n}" ${n===count?'selected':''}>${n}문항</option>`).join('')}</select></label><label style="display:flex;align-items:center;gap:6px"><input data-qopen type="checkbox" style="width:auto;min-height:auto" ${q.is_open?'checked':''} ${q.is_closed?'disabled':''}> 학생에게 공개</label>${isFinal?'':`<label style="display:flex;align-items:center;gap:6px"><input data-qcounted type="checkbox" style="width:auto;min-height:auto" ${q.counted?'checked':''}> 중간고사 반영</label>`}</div><div class="ansgrid" style="margin-top:10px">${vals.map((a,i)=>`<label data-mc-answer-row style="${i>=count?'display:none':''}">${i+1}번<select data-qans ${i>=count?'disabled':''}>${['A','B','C','D'].map(c=>`<option ${a===c?'selected':''}>${c}</option>`).join('')}</select></label>`).join('')}</div><button data-save-quiz="${q.id}" class="primary" style="margin-top:10px">설정 저장</button><div data-mc-msg class="muted" style="margin-top:8px"></div></div>`
+  return `<div class="card"><div class="row"><div><h3 style="margin:0">${label}</h3>${isFinal?'<div class="muted">객관식 · 기말 성적 30점 환산</div>':''}</div><div class="toolbar"><b data-qstatus="${q.id}">${status}</b>${q.is_closed?'':`<button data-close-quiz="${q.id}" data-round="${q.round||1}" class="danger">${label} 답안 제출 마감</button>`}</div></div><div id="missingQuiz${q.id}" style="margin-top:8px"></div><div class="toolbar" style="margin-top:10px">${isFinal?'':`<label>실시 주차 (참고용)<select data-qweek>${weekOpts(q._display_week)}</select></label>`}<label>문항 수<select data-qcount ${locked?'disabled':''}>${(isFinal?[20]:[...new Set([5,6,count])].sort((a,b)=>a-b)).map(n=>`<option value="${n}" ${n===count?'selected':''}>${n}문항</option>`).join('')}</select></label><label style="display:flex;align-items:center;gap:6px"><input data-qopen type="checkbox" style="width:auto;min-height:auto" ${q.is_open?'checked':''} ${q.is_closed?'disabled':''}> 학생에게 공개</label>${isFinal?'':`<label style="display:flex;align-items:center;gap:6px"><input data-qcounted type="checkbox" style="width:auto;min-height:auto" ${q.counted?'checked':''}> 중간고사 반영</label>`}</div><div class="ansgrid" style="margin-top:10px">${vals.map((a,i)=>`<label data-mc-answer-row style="${i>=count?'display:none':''}">${i+1}번<select data-qans ${i>=count?'disabled':''}>${['A','B','C','D'].map(c=>`<option ${a===c?'selected':''}>${c}</option>`).join('')}</select></label>`).join('')}</div><button data-save-quiz="${q.id}" class="primary" style="margin-top:10px">설정 저장</button><div data-mc-msg class="muted" style="margin-top:8px"></div></div>`
 }
 function bindMCQuestionCounts(pane){
   pane.querySelectorAll('[data-qcount]').forEach(sel=>{sel.onchange=()=>{
@@ -2020,9 +2021,9 @@ async function renderTeacherChinese2Final(){
   if(!f){const d=['A','B','C','D','A','B','C','D','A','B','C','D','A','B','C','D','A','B','C','D'];await sb.from(`${p}_final_exam`).insert({semester_id:sem.id,answer_key:d,is_open:false,is_closed:false});f={semester_id:sem.id,answer_key:d,is_open:false,is_closed:false}}
   if(teacherCourse!==key||Number(selectedSemester()?.id)!==Number(sem.id)||currentTeacherTab!=='final')return;
   const done=new Set((subs||[]).map(x=>Number(x.student_id))),missing=(roster||[]).filter(st=>!done.has(Number(st.id))),submitted=done.size,total=(roster||[]).length;
-  pane.innerHTML=`<div class="card"><div class="row"><div><h3 class="section-title">${esc(courseLabel(teacherCourse))} 기말고사</h3><div class="muted">20문항 × 1점 → 30점 환산</div></div><div class="toolbar"><b id="finalLiveStatus">제출현황 확인 중…</b><button id="showFinalMissing">제출현황 새로고침</button>${f.is_closed?'':`<button id="closeFinal" class="danger">기말고사 답안 제출 마감</button>`}</div></div><div id="finalMissing" style="margin-top:8px"></div><div class="notice" style="margin-top:10px"><b>학생 노트북 접속 주소</b><br><a href="${STUDENT_SITE_URL}" target="_blank" rel="noopener">${STUDENT_SITE_URL}</a><br>Chrome/Edge → 교수자 학생접속 QR 주소 → 학생 → 학번+이름 로그인 → 기말고사</div><label style="display:flex;align-items:center;gap:6px;margin-top:10px"><input id="finalOpen" type="checkbox" style="width:auto;min-height:auto" ${f.is_open?'checked':''} ${f.is_closed?'disabled':''}> 학생에게 공개</label><div class="ansgrid" style="margin-top:10px">${f.answer_key.map((a,i)=>`<label>${i+1}번<select data-fans>${['A','B','C','D'].map(c=>`<option ${a===c?'selected':''}>${c}</option>`).join('')}</select></label>`).join('')}</div><button id="saveFinal" class="primary" style="margin-top:10px">20문항 정답·공개 설정 저장</button><div id="finalMsg" class="muted" style="margin-top:8px"></div></div>`;
+  pane.innerHTML=`<div class="card"><div class="row"><div><h3 class="section-title">${esc(courseLabel(teacherCourse))} 기말고사</h3><div class="muted">20문항 × 1점 → 30점 환산</div></div><div class="toolbar"><b id="finalLiveStatus">제출현황 확인 중…</b>${f.is_closed?'':`<button id="closeFinal" class="danger">기말고사 답안 제출 마감</button>`}</div></div><div id="finalMissing" style="margin-top:8px"></div><div class="notice" style="margin-top:10px"><b>학생 노트북 접속 주소</b><br><a href="${STUDENT_SITE_URL}" target="_blank" rel="noopener">${STUDENT_SITE_URL}</a><br>Chrome/Edge → 교수자 학생접속 QR 주소 → 학생 → 학번+이름 로그인 → 기말고사</div><label style="display:flex;align-items:center;gap:6px;margin-top:10px"><input id="finalOpen" type="checkbox" style="width:auto;min-height:auto" ${f.is_open?'checked':''} ${f.is_closed?'disabled':''}> 학생에게 공개</label><div class="ansgrid" style="margin-top:10px">${f.answer_key.map((a,i)=>`<label>${i+1}번<select data-fans>${['A','B','C','D'].map(c=>`<option ${a===c?'selected':''}>${c}</option>`).join('')}</select></label>`).join('')}</div><button id="saveFinal" class="primary" style="margin-top:10px">20문항 정답·공개 설정 저장</button><div id="finalMsg" class="muted" style="margin-top:8px"></div></div>`;
   pane.insertAdjacentHTML('afterbegin',semesterAnswerCopyPanel(sem,true));bindSemesterAnswerCopy(pane,sem,true);
-  const monitor=startTeacherExamMonitor(pane,sem,key,'final',[{id:'final',open:!!f.is_open,closed:!!f.is_closed,box:pane.querySelector('#finalMissing'),status:pane.querySelector('#finalLiveStatus'),button:pane.querySelector('#showFinalMissing')}]);
+  const monitor=startTeacherExamMonitor(pane,sem,key,'final',[{id:'final',open:!!f.is_open,closed:!!f.is_closed,box:pane.querySelector('#finalMissing'),status:pane.querySelector('#finalLiveStatus')}]);
   const close=pane.querySelector('#closeFinal');if(close)close.onclick=async()=>{
     if(close.disabled)return;close.disabled=true;
     try{const snap=await monitor.fresh('final');if(!close.isConnected||teacherCourse!==key||Number(selectedSemester()?.id)!==Number(sem.id)||currentTeacherTab!=='final')return;
@@ -2054,7 +2055,7 @@ async function renderTeacherChineseFinal(){
   const roster=rr.data||[],done=new Set((sr.data||[]).map(x=>Number(x.student_id))),submitted=done.size,total=roster.length;
   pane.innerHTML=`<div class="card"><h3 class="section-title">${esc(courseLabel(key))} 기말고사</h3><div class="muted">듣기평가와 동일한 휴대전화 객관식 시험 · 교수자 마감 후 결과 공개</div></div>`+quizEditor({...f,id:'final'},submitted,total,true);
   bindMCQuestionCounts(pane);
-  const monitor=startTeacherExamMonitor(pane,sem,key,'final',[{id:'final',open:!!f.is_open,closed:!!f.is_closed,box:pane.querySelector('#missingQuizfinal'),status:pane.querySelector('[data-qstatus="final"]'),button:pane.querySelector('[data-missing-quiz]')}]);
+  const monitor=startTeacherExamMonitor(pane,sem,key,'final',[{id:'final',open:!!f.is_open,closed:!!f.is_closed,box:pane.querySelector('#missingQuizfinal'),status:pane.querySelector('[data-qstatus="final"]')}]);
   const close=pane.querySelector('[data-close-quiz]');
   if(close)close.onclick=async()=>{
     if(close.disabled)return;close.disabled=true;
@@ -2147,14 +2148,14 @@ async function renderTeacherLargeFinal(){
   const copyLocked=!!(ex?.is_closed||ex?.is_open||ex?.results_published||subs?.length);
   const questions=(ex?.questions?.length?ex.questions:[{id:'q1',prompt:'',max_score:30,criteria:''}]),subMap=new Map((subs||[]).map(x=>[x.student_id,x]));
   const submittedRows=(subs||[]).filter(x=>x.is_submitted),submittedIds=new Set(submittedRows.map(x=>Number(x.student_id))),missing=(roster||[]).filter(st=>!submittedIds.has(Number(st.id))),submitted=submittedIds.size,total=(roster||[]).length;
-  pane.innerHTML=`<div class="card"><div class="row"><div><h3 class="section-title">${esc(courseLabel(teacherCourse))} 논술형 기말고사</h3><div class="muted">문제 수는 자유 · 전체 배점 합계는 30점</div></div><div class="toolbar"><b id="essayLiveStatus">제출현황 확인 중…</b><button id="showEssayMissing">제출현황 새로고침</button>${ex?.is_closed?'':`<button id="closeEssayFinal" class="danger">기말고사 답안 제출 마감</button>`}</div></div><div id="essayMissing" style="margin-top:8px"></div><div class="notice" style="margin-top:10px"><b>${esc(courseLabel(key))} · ${esc(sem.name)} 학생 노트북·태블릿 전용 접속 주소</b><br><span id="essayEntryLink" style="word-break:break-all">전용 주소 확인 중…</span><br><button id="copyEssayEntry" type="button" disabled>접속 주소 복사</button> <span id="essayEntryMsg" aria-live="polite"></span><br>이러닝 공지방에 전용 주소 게시 → 학생 클릭 → 학번+이름 로그인 → 기말고사<br></div><label style="display:flex;align-items:center;gap:6px;margin-top:10px"><input id="essayOpen" type="checkbox" style="width:auto;min-height:auto" ${ex?.is_open?'checked':''} ${ex?.is_closed?'disabled':''}> 학생에게 공개</label><div class="q"><b>이전 학기 문제 불러오기</b><div class="row"><select id="essaySourceSemester" ${copyLocked?'disabled':''}><option value="">학기 선택</option>${semesters.filter(x=>Number(x.id)!==Number(sem.id)).map(x=>`<option value="${Number(x.id)}">${esc(x.name)}</option>`).join('')}</select><button id="loadEssaySource" ${copyLocked?'disabled':''}>문제 목록 불러오기</button><button id="copyEssayAll" class="primary" ${copyLocked?'disabled':''}>전체 문제·채점 기준 복사</button></div><div id="essaySourceQuestions"></div><div class="muted">같은 과목의 문제·배점·채점 기준만 복사합니다. 전체 복사는 대상 학기에 비공개로 저장합니다. 공개·마감 또는 답안/성적 기록이 있는 시험은 복사할 수 없습니다.</div></div><div id="questionEditors" style="margin-top:12px"></div><div class="row"><button id="addEssayQ" ${ex?.is_closed?'disabled':''}>문제 추가</button><button id="saveEssayExam" class="primary" ${ex?.is_closed?'disabled':''}>문제·기준·공개 설정 저장</button></div><div id="essayTeacherMsg" class="muted" style="margin-top:8px"></div></div><div class="card"><div class="row"><div><h3 class="section-title">제출·채점 현황</h3><div class="muted">AI 점수는 제안점수이며 교수자가 최종 점수를 수정·확정할 수 있습니다.</div></div></div><div class="tablewrap"><table><thead><tr><th>학번</th><th>이름</th><th>제출</th><th>AI점수</th><th>교수자점수</th><th>반영점수</th><th>답안</th></tr></thead><tbody>${(roster||[]).map(s=>{const f=subMap.get(s.id);const applied=f?(f.teacher_score??f.ai_score??''):' ';return `<tr><td>${esc(s.student_no||'-')}</td><td>${esc(s.name)}</td><td>${f?.is_submitted?'✅':'-'}</td><td>${f?.ai_score??'-'}</td><td>${f?.teacher_score??'-'}</td><td><b>${applied===''?'-':applied}</b></td><td>${f?.is_submitted?`<button data-view-essay="${s.id}" class="smallbtn">답안 열람</button> <button data-manual-essay="${s.id}" class="smallbtn">채점 도구</button>`:'-'}</td></tr>`}).join('')}</tbody></table></div></div><div id="essayDetail"></div>`;
+  pane.innerHTML=`<div class="card"><div class="row"><div><h3 class="section-title">${esc(courseLabel(teacherCourse))} 논술형 기말고사</h3><div class="muted">문제 수는 자유 · 전체 배점 합계는 30점</div></div><div class="toolbar"><b id="essayLiveStatus">제출현황 확인 중…</b>${ex?.is_closed?'':`<button id="closeEssayFinal" class="danger">기말고사 답안 제출 마감</button>`}</div></div><div id="essayMissing" style="margin-top:8px"></div><div class="notice" style="margin-top:10px"><b>${esc(courseLabel(key))} · ${esc(sem.name)} 학생 노트북·태블릿 전용 접속 주소</b><br><span id="essayEntryLink" style="word-break:break-all">전용 주소 확인 중…</span><br><button id="copyEssayEntry" type="button" disabled>접속 주소 복사</button> <span id="essayEntryMsg" aria-live="polite"></span><br>이러닝 공지방에 전용 주소 게시 → 학생 클릭 → 학번+이름 로그인 → 기말고사<br></div><label style="display:flex;align-items:center;gap:6px;margin-top:10px"><input id="essayOpen" type="checkbox" style="width:auto;min-height:auto" ${ex?.is_open?'checked':''} ${ex?.is_closed?'disabled':''}> 학생에게 공개</label><div class="q"><b>이전 학기 문제 불러오기</b><div class="row"><select id="essaySourceSemester" ${copyLocked?'disabled':''}><option value="">학기 선택</option>${semesters.filter(x=>Number(x.id)!==Number(sem.id)).map(x=>`<option value="${Number(x.id)}">${esc(x.name)}</option>`).join('')}</select><button id="loadEssaySource" ${copyLocked?'disabled':''}>문제 목록 불러오기</button><button id="copyEssayAll" class="primary" ${copyLocked?'disabled':''}>전체 문제·채점 기준 복사</button></div><div id="essaySourceQuestions"></div><div class="muted">같은 과목의 문제·배점·채점 기준만 복사합니다. 전체 복사는 대상 학기에 비공개로 저장합니다. 공개·마감 또는 답안/성적 기록이 있는 시험은 복사할 수 없습니다.</div></div><div id="questionEditors" style="margin-top:12px"></div><div class="row"><button id="addEssayQ" ${ex?.is_closed?'disabled':''}>문제 추가</button><button id="saveEssayExam" class="primary" ${ex?.is_closed?'disabled':''}>문제·기준·공개 설정 저장</button></div><div id="essayTeacherMsg" class="muted" style="margin-top:8px"></div></div><div class="card"><div class="row"><div><h3 class="section-title">제출·채점 현황</h3><div class="muted">AI 점수는 제안점수이며 교수자가 최종 점수를 수정·확정할 수 있습니다.</div></div></div><div class="tablewrap"><table><thead><tr><th>학번</th><th>이름</th><th>제출</th><th>AI점수</th><th>교수자점수</th><th>반영점수</th><th>답안</th></tr></thead><tbody>${(roster||[]).map(s=>{const f=subMap.get(s.id);const applied=f?(f.teacher_score??f.ai_score??''):' ';return `<tr><td>${esc(s.student_no||'-')}</td><td>${esc(s.name)}</td><td>${f?.is_submitted?'✅':'-'}</td><td>${f?.ai_score??'-'}</td><td>${f?.teacher_score??'-'}</td><td><b>${applied===''?'-':applied}</b></td><td>${f?.is_submitted?`<button data-view-essay="${s.id}" class="smallbtn">답안 열람</button> <button data-manual-essay="${s.id}" class="smallbtn">채점 도구</button>`:'-'}</td></tr>`}).join('')}</tbody></table></div></div><div id="essayDetail"></div>`;
   const entryBox=pane.querySelector('#essayEntryLink'),copyEntry=pane.querySelector('#copyEssayEntry'),entryMsg=pane.querySelector('#essayEntryMsg');
   makeSemesterStudentUrl(sem.id,key).then(url=>{
     if(!entryBox.isConnected||teacherCourse!==key||Number(selectedSemester()?.id)!==Number(sem.id))return;
     const link=document.createElement('a');link.href=url.href;link.textContent=url.href;link.target='_blank';link.rel='noopener';entryBox.replaceChildren(link);
     copyEntry.disabled=false;copyEntry.onclick=async()=>{try{await navigator.clipboard.writeText(url.href);entryMsg.textContent='복사 완료';}catch(e){entryMsg.textContent='주소를 직접 선택하여 복사하세요.';}};
   }).catch(e=>{if(entryBox.isConnected)entryBox.textContent='전용 주소 확인 실패: '+(e?.message||'학생접속 QR 메뉴에서 확인하세요.');});
-  const monitor=startTeacherExamMonitor(pane,sem,key,'final',[{id:'final',open:!!ex?.is_open,closed:!!ex?.is_closed,box:pane.querySelector('#essayMissing'),status:pane.querySelector('#essayLiveStatus'),button:pane.querySelector('#showEssayMissing')}]);
+  const monitor=startTeacherExamMonitor(pane,sem,key,'final',[{id:'final',open:!!ex?.is_open,closed:!!ex?.is_closed,box:pane.querySelector('#essayMissing'),status:pane.querySelector('#essayLiveStatus')}]);
   const close=pane.querySelector('#closeEssayFinal');if(close)close.onclick=async()=>{
     if(close.disabled)return;close.disabled=true;
     try{const snap=await monitor.fresh('final');if(!close.isConnected||teacherCourse!==key||Number(selectedSemester()?.id)!==Number(sem.id)||currentTeacherTab!=='final')return;
