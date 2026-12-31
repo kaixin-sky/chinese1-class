@@ -93,7 +93,7 @@ async function refreshLive(){
   if(!liveReady())return;
   if(liveBusy){liveQueued=true;return}
   const tab=liveTab();
-  if(!['attendance','quiz','final','homework'].includes(tab)||['quiz','homework'].includes(tab)&&!isChinese(student.course))return;
+  if(!['attendance','quiz','final','homework','scores'].includes(tab)||['quiz','homework'].includes(tab)&&!isChinese(student.course)||tab==='scores'&&isChinese(student.course))return;
   const cooldown=Date.now()-liveLast;
   if(cooldown<850){
     if(!liveRetryTimer)liveRetryTimer=setTimeout(()=>{liveRetryTimer=null;refreshLive()},900-cooldown);
@@ -108,6 +108,8 @@ async function refreshLive(){
       if(liveAttendanceRefresh)await liveAttendanceRefresh();
     }else if(tab==='homework'){
       await renderMyRoundHomework();
+    }else if(tab==='scores'){
+      await renderStudentScores();
     }else if(tab==='quiz'){
       const {data,error}=await sb.rpc(cPrefix(key)+'_list_open_quizzes',{p_token:token});
       if(!error&&valid()&&liveSignature('quiz',data)!==liveQuizSignature){
@@ -197,7 +199,7 @@ function startLive(){
   // 정상 연결에서도 출석 최대 약 5초, 시험 약 10초 간격의 보조 조회를 유지.
   liveTimer=setInterval(()=>{
     if(!liveReady())return;
-    const maxAge=liveSocketReady?(liveTab()==='attendance'?5000:10000):2500;
+    const maxAge=liveSocketReady?(['attendance','scores'].includes(liveTab())?5000:10000):2500;
     if(Date.now()-liveLast>=maxAge-100)refreshLive();
     if(!liveSocketReady&&Date.now()-liveReconnectAt>=15000)startLive();
   },2500);
@@ -787,14 +789,25 @@ async function processPendingLinks(){
 }
 function cleanQuery(keys){const u=new URL(location.href);keys.forEach(k=>u.searchParams.delete(k));history.replaceState({},'',u.pathname+(u.search?u.search:''));}
 
+let largeScoresRequest=0,largeScoresIdentity='',largeScoresHtml='',largeScoresNode=null;
 async function renderStudentScores(){
   if(!studentToken)return;
   if(isChinese(student.course)){
-    const p=cPrefix(student.course),{data}=await sb.rpc(`${p}_get_student_summary`,{p_token:studentToken});if(!data?.ok)return;
+    const token=studentToken,key=student.course,sem=student.semester_id,p=cPrefix(key),{data}=await sb.rpc(`${p}_get_student_summary`,{p_token:token});if(!data?.ok||studentToken!==token||student?.course!==key||Number(student?.semester_id)!==Number(sem))return;
     $('#scoresPane').innerHTML=`<div class="card"><h3 class="section-title">내 성적</h3><div class="grid g2"><div class="q"><div class="muted">${quizLabel(student.course)} → 중간</div><div class="score">${fmt(data.midterm)} / 30</div><div>${data.quiz_got}/${data.quiz_max}</div></div><div class="q"><div class="muted">출석</div><div class="score">${fmt(data.attendance,3)} / 20</div><div>결석 ${data.absent_periods} · 지각 ${data.late_periods} · 조퇴 ${data.early_periods} · 공결 ${data.excused_periods||0}</div></div><div class="q"><div class="muted">과제</div><div class="score">${fmt(data.homework_score)} / 20</div><div>${data.homework_done}/${data.homework_total}</div></div><div class="q"><div class="muted">기말고사</div><div class="score">${fmt(data.final_score)} / 30</div><div>원점수 ${data.final_raw}/${data.final_max||20}</div></div></div><div class="q"><div class="muted">현재 총점</div><div class="score">${fmt(data.total)} / 100</div></div></div>`;
   } else {
-    const {data}=await sb.rpc('lg_get_student_summary',{p_token:studentToken});if(!data?.ok)return;
-    $('#scoresPane').innerHTML=`<div class="card"><h3 class="section-title">내 성적</h3><div class="grid g2"><div class="q"><div class="muted">중간발표</div><div class="score">${fmt(data.midterm)} / 30</div></div><div class="q"><div class="muted">출석</div><div class="score">${fmt(data.attendance,3)} / 20</div><div>결석 ${data.absent_periods} · 지각 ${data.late_periods} · 조퇴 ${data.early_periods} · 공결 ${data.excused_periods||0}</div></div><div class="q"><div class="muted">기말 과제</div><div class="score">${fmt(data.homework_score)} / 20</div></div><div class="q"><div class="muted">논술형 기말</div><div class="score">${data.results_published?fmt(data.final_score)+' / 30':'비공개'}</div><div>${data.final_submitted?'제출 완료':'미제출'} · ${data.results_published?'최종 승인 완료':'교수자 최종 승인 대기'}</div></div></div><div class="q"><div class="muted">최종 총점</div><div class="score">${data.results_published?fmt(data.total)+' / 100':'교수자 최종 승인 후 공개'}</div></div></div>`;
+    const token=studentToken,key=student.course,sem=student.semester_id,pane=$('#scoresPane'),seq=++largeScoresRequest;
+    if(!pane)return;
+    const identity=String(token)+':'+key+':'+sem;
+    if(largeScoresIdentity!==identity){largeScoresIdentity=identity;largeScoresHtml='';pane.innerHTML='<div class="card muted">성적 확인 중…</div>';}
+    const valid=()=>seq===largeScoresRequest&&studentToken===token&&student?.course===key&&Number(student?.semester_id)===Number(sem)&&$('#scoresPane')===pane;
+    let response;
+    try{response=await sb.rpc('lg_get_student_summary',{p_token:token});}catch(e){response={error:e};}
+    if(!valid())return;
+    if(response?.error||!response?.data?.ok){largeScoresHtml='';pane.innerHTML='<div class="card bad">성적 확인 실패 · 잠시 후 다시 확인합니다.</div>';return;}
+    const data=response.data,published=data.results_published===true;
+    const html=`<div class="card"><h3 class="section-title">내 성적</h3><div class="grid g2"><div class="q"><div class="muted">중간발표</div><div class="score">${fmt(data.midterm)} / 30</div></div><div class="q"><div class="muted">출석</div><div class="score">${fmt(data.attendance,3)} / 20</div><div>결석 ${data.absent_periods} · 지각 ${data.late_periods} · 조퇴 ${data.early_periods} · 공결 ${data.excused_periods||0}</div></div><div class="q"><div class="muted">기말 과제</div><div class="score">${fmt(data.homework_score)} / 20</div></div><div class="q"><div class="muted">논술형 기말</div><div class="score">${published?fmt(data.final_score)+' / 30':'비공개'}</div><div>${data.final_submitted?'제출 완료':'미제출'} · ${published?'최종 승인 완료':'교수자 최종 승인 대기'}</div></div></div><div class="q"><div class="muted">최종 총점</div><div class="score">${published?fmt(data.total)+' / 100':'교수자 최종 승인 후 공개'}</div></div></div>`;
+    if(largeScoresHtml!==html||pane.firstElementChild!==largeScoresNode){pane.innerHTML=html;largeScoresHtml=html;largeScoresNode=pane.firstElementChild;}
   }
 }
 
@@ -2558,7 +2571,8 @@ async function renderTeacherLargeGrades(){
     if(!confirm(notice))return;
     const {data,error}=await sb.rpc('lg_set_results_published',{p_semester_id:sem.id,p_slot:sl,p_published:!published});
     if(error||!data?.ok){msg($('#gradeApprovalMsg'),data?.message||error?.message||'성적 공개 상태 변경 실패');return}
-    renderTeacherLargeGrades();
+    publishLive(sem.id,sl,'scores');
+    if(teacherCourse===sl&&Number(selectedSemester()?.id)===Number(sem.id)&&currentTeacherTab==='grades')renderTeacherLargeGrades();
   };
   $('#downloadCsv').onclick=()=>downloadLargeCsv(rows,`${sem.name}_${courseLabel(teacherCourse)}`)
 }
